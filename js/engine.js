@@ -208,6 +208,10 @@
   const SIGMA_CACHE = new Float32Array(119 * 119);
   const LENGTH_CACHE = new Float32Array(119 * 119 * 4);
   const GENERIC_RULES = new Map();
+  // Element-pair facts (formula, name, activation data) never change at
+  // runtime. Cache them once so the reaction scan stops rebuilding the same
+  // generic recipe for thousands of cold particle pairs every frame.
+  const GENERIC_TEMPLATES = new Map();
   const SINGLE_DESCRIPTIONS = new Map();
   const PRODUCT_STABILITY_CACHE = new Map();
 
@@ -239,58 +243,86 @@
   // old valence-only generator invented chemistry such as CrO3, Mn2O7 and other
   // plausible-looking formulas that are not the phases that actually form.
   // Alloys stay phase-based and require one molten component in react().
+  // Only particle state that can vary (ionised helium, bonded groups) is left
+  // for the wrapper. Everything derived from the element pair is cached.
+  function genericTemplate(za, zb) {
+    const cacheKey = za * 119 + zb;
+    const cached = GENERIC_TEMPLATES.get(cacheKey);
+    if (cached) return cached;
+    const key = pairKey(za, zb);
+    let result = { blocked: true };
+    if (!NAMED_PAIRS.has(key)) {
+      const ea = E.byZ.get(za), eb = E.byZ.get(zb);
+      if (ea && eb) {
+        const ma = E.isMetal(ea), mb = E.isMetal(eb);
+        const alloy = ma && mb;
+        const va = Math.max(1, ea.valence || 1), vb = Math.max(1, eb.valence || 1);
+        const g = gcd2(va, vb), na = vb / g, nb = va / g;
+        if (na + nb <= 14) { // runaway combinatorics; not a real small molecule
+          let firstZ = za, secondZ = zb, fa = na, fb = nb;
+          // Formula order: metal first; otherwise the less electronegative element.
+          if (!ma && mb || (!ma && !mb && (ea.en == null ? 99 : ea.en) > (eb.en == null ? 99 : eb.en))) {
+            firstZ = zb; secondZ = za; fa = nb; fb = na;
+          }
+          let formula = sym(firstZ) + (fa > 1 ? fa : '') + sym(secondZ) + (fb > 1 ? fb : '');
+          // An indexed protective oxide is the phase that really grows; never
+          // substitute the maximum-valence stoichiometry for that metal.
+          let oxygenMetal = null;
+          if (!alloy && (za === 8 || zb === 8)) {
+            const mz = za === 8 ? zb : za;
+            oxygenMetal = E.METAL_OXIDES[mz] || null;
+            if (oxygenMetal) formula = oxygenMetal.oxide;
+          }
+          if (!alloy && !REAL_COMPOUNDS[formula]) formula = null; // no invented compounds
+          if (formula) {
+            const parts = E.parseCatalogueFormula ? E.parseCatalogueFormula(formula) : null;
+            if (parts && parts.length >= 2) {
+              const need = {};
+              parts.forEach(function (x) { need[x.z] = (need[x.z] || 0) + 1; });
+              const real = REAL_COMPOUNDS[formula];
+              const label = alloy ? E.nameForFormula(formula) + ' formation'
+                                  : (real && real.name ? real.name : E.nameForFormula(formula)) + ' synthesis';
+              result = {
+                blocked: false, key: key, need: need, formula: formula, label: label,
+                Tact: alloy ? Math.min(ea.melt || 1500, eb.melt || 1500)
+                            : (real && real.melt ? Math.max(150, real.melt * 0.25) : 150),
+                Ea: 260, dH: -E.bondEnergy(za, zb) * 0.6, rate: 30,
+                mode: alloy ? 'alloy' : 'synthesis',
+                surface: !!oxygenMetal && !!oxygenMetal.passive,
+                passivate: !!oxygenMetal && !!oxygenMetal.passive
+              };
+            }
+          }
+        }
+      }
+    }
+    GENERIC_TEMPLATES.set(cacheKey, result);
+    return result;
+  }
+
   function genericRuleFor(world, p, q) {
-    const key = pairKey(p.z, q.z);
-    if (NAMED_PAIRS.has(key)) return []; // named rules own this chemistry
-    const ea = E.byZ.get(p.z), eb = E.byZ.get(q.z);
-    if (!ea || !eb || !effectiveValence(p) || !effectiveValence(q)) return [];
-    const ma = E.isMetal(ea), mb = E.isMetal(eb);
-    const alloy = ma && mb;
-    const va = Math.max(1, ea.valence || 1), vb = Math.max(1, eb.valence || 1);
-    const g = gcd2(va, vb), na = vb / g, nb = va / g;
-    if (na + nb > 14) return []; // runaway combinatorics; not a real small molecule
-    let first = p, second = q, fa = na, fb = nb;
-    // Formula order: metal first; otherwise the less electronegative element.
-    if (!ma && mb || (!ma && !mb && (ea.en == null ? 99 : ea.en) > (eb.en == null ? 99 : eb.en))) {
-      first = q; second = p; fa = nb; fb = na;
-    }
-    let formula = sym(first.z) + (fa > 1 ? fa : '') + sym(second.z) + (fb > 1 ? fb : '');
-    // If this metal has an indexed protective/common oxide, that is the phase
-    // which really grows; never substitute the maximum valence stoichiometry.
-    let oxygenMetal = null;
-    if (!alloy && (p.z === 8 || q.z === 8)) {
-      const mz = p.z === 8 ? q.z : p.z;
-      oxygenMetal = E.METAL_OXIDES[mz] || null;
-      if (oxygenMetal) formula = oxygenMetal.oxide;
-    }
-    if (!alloy && !REAL_COMPOUNDS[formula]) return []; // no invented compounds
-    const parts = E.parseCatalogueFormula ? E.parseCatalogueFormula(formula) : null;
-    if (!parts || parts.length < 2) return [];
-    const need = {};
-    parts.forEach(function (x) { need[x.z] = (need[x.z] || 0) + 1; });
+    const t = genericTemplate(p.z, q.z);
+    if (t.blocked) return [];
+    // Ionised helium is the only element whose usable valence depends on live
+    // particle state, so keep this check outside the cached template.
+    if (!effectiveValence(p) || !effectiveValence(q)) return [];
     function reactantSpec(particle) {
       const label = speciesLabel(world, particle);
       const lp = E.parseCatalogueFormula ? E.parseCatalogueFormula(label) : null;
       if (!lp || lp.some(function (x) { return x.z !== particle.z; })) return null;
       const per = lp.length;
-      if (!need[particle.z] || need[particle.z] % per) return null;
-      return { f: label, n: need[particle.z] / per };
+      if (!t.need[particle.z] || t.need[particle.z] % per) return null;
+      return { f: label, n: t.need[particle.z] / per };
     }
     const rp = reactantSpec(p), rq = reactantSpec(q);
     if (!rp || !rq) return []; // cannot supply the balanced stoichiometry from these groups
-    const real = REAL_COMPOUNDS[formula];
-    const label = alloy ? E.nameForFormula(formula) + ' formation'
-                        : (real && real.name ? real.name : E.nameForFormula(formula)) + ' synthesis';
     const rule = {
-      id:'generic:' + key, a:p.z, b:q.z,
+      id:'generic:' + t.key, a:p.z, b:q.z,
       reactants:[rp, rq],
-      products:[{ f:formula, n:1 }],
-      Tact: alloy ? Math.min(ea.melt || 1500, eb.melt || 1500)
-                  : (real && real.melt ? Math.max(150, real.melt * 0.25) : 150),
-      Ea: 260, dH: -E.bondEnergy(p.z, q.z) * 0.6, rate: 30,
-      label: label, mode: alloy ? 'alloy' : 'synthesis',
-      surface: !!oxygenMetal && !!oxygenMetal.passive,
-      passivate: !!oxygenMetal && !!oxygenMetal.passive,
+      products:[{ f:t.formula, n:1 }],
+      Tact:t.Tact, Ea:t.Ea, dH:t.dH, rate:t.rate,
+      label:t.label, mode:t.mode,
+      surface:t.surface, passivate:t.passivate,
       generic: true
     };
     return [{ rule: rule, swapped: false }];
@@ -1147,6 +1179,11 @@
       return e && e.valence != null ? e.valence : 0;
     });
     const zs = parts.map(function (part) { return part.z; });
+    // Reaction products already know their whole-molecule description here.
+    // Computing their phase from `parts` is O(molecule); the old unconditional
+    // updateMoleculePhases() below rescanned the entire world per product.
+    const desc = E.describeMolecule ? E.describeMolecule(parts) : null;
+    const productPhase = desc && E.moleculePhase ? E.moleculePhase(desc, temp) : null;
 
     const bonds0 = buildTopology(valences, zs);
 
@@ -1264,6 +1301,7 @@
       }
       const group = parts.map(function (part, i) {
         const p = this.add(new Particle(part.z, ox + pos[i].x, oy + pos[i].y, temp));
+        if (productPhase) p.phase = productPhase;
         p.flash = 0.5;
         p.reactCooldown = 0.6;
         made.push(p);
@@ -1286,7 +1324,7 @@
         }, this);
       }
     }
-    this.updateMoleculePhases();
+    if (!opts.skipPhaseUpdate) this.updateMoleculePhases();
     return made;
   };
 
@@ -1593,6 +1631,16 @@
     const grid = this.grid, g = this.gridSize;
     const bounds = this.bounds;
 
+    // The environment is global, so its descriptor and damping factor are
+    // constants for this step. The old code built a fresh {type,temp} object
+    // for every particle and a four-entry drag object every frame.
+    const mediumType = this.mediumType;
+    const mediumInfo = MEDIUM_TYPES[mediumType] || MEDIUM_TYPES.vacuum;
+    const mediumActive = !!mediumInfo && mediumType !== 'vacuum';
+    const mediumLiquid = !!mediumInfo && !!mediumInfo.liquid;
+    const mediumCool = mediumInfo && mediumInfo.cool > 0 ? mediumInfo.cool : 0;
+    const mediumTemp = this.mediumTemp;
+
     // Reuse the acceleration scratch across frames to avoid GC churn.
     if (!this._ax || this._ax.length < n) {
       this._ax = new Float32Array(n); this._ay = new Float32Array(n);
@@ -1610,8 +1658,7 @@
       ax[i] += (Math.random() * 2 - 1) * jit;
       ay[i] += (Math.random() * 2 - 1) * jit;
       if (this.gravity && !p.fixed) ay[i] += 65;
-      p._medium = this.mediumAt(p.x, p.y);
-      if (p._medium && MEDIUM_TYPES[p._medium.type].liquid && p.phase === 'gas' && !p.fixed) ay[i] -= 100;
+      if (mediumLiquid && p.phase === 'gas' && !p.fixed) ay[i] -= 100;
     }
 
     // Half-neighbourhood scan: each cell pairs with itself and four forward
@@ -1677,10 +1724,7 @@
     const dampLiquid = Math.pow(0.93, dt * 60);
     const dampGas = Math.pow(0.988, dt * 60);
     const flashDecay = Math.pow(0.05, dt);
-    const mediumDrag = {
-      vacuum: 1, air: Math.pow(0.985, dt * 60),
-      water: Math.pow(0.900, dt * 60), oil: Math.pow(0.860, dt * 60)
-    };
+    const mediumDrag = mediumInfo ? Math.pow(mediumInfo.drag, dt * 60) : 1;
     for (let i = 0; i < n; i++) {
       const p = ps[i];
       if (p.fixed || p.held) { p.vx = 0; p.vy = 0; continue; }
@@ -1697,11 +1741,9 @@
         if (p.y < bounds.minY + p.radius) { p.y = bounds.minY + p.radius; p.vy = Math.abs(p.vy) * 0.55; }
         if (p.y > bounds.maxY - p.radius) { p.y = bounds.maxY - p.radius; p.vy = -Math.abs(p.vy) * 0.55; }
       }
-      if (p._medium) {
-        const m = MEDIUM_TYPES[p._medium.type];
-        const drag = mediumDrag[p._medium.type];
-        p.vx *= drag; p.vy *= drag;
-        if (m.cool > 0) p.temp += (p._medium.temp - p.temp) * Math.min(1, m.cool * dt);
+      if (mediumActive) {
+        p.vx *= mediumDrag; p.vy *= mediumDrag;
+        if (mediumCool > 0) p.temp += (mediumTemp - p.temp) * Math.min(1, mediumCool * dt);
       } else if (this.ambientCooling) {
         p.temp += (this.ambient - p.temp) * Math.min(1, 0.10 * dt);
       }
@@ -1758,7 +1800,11 @@
         if (meta && meta.grace > 0) meta.grace -= chemDt;
         // Grace protects prepared molecules from numerical jitters, but real
         // heat or a hard collision still breaks a bond immediately.
-        const act = this.activationForBond(p, q, meta);
+        // Inlined from activationForBond(): one object per bond per frame was
+        // pure GC churn in large lattices. The public helper stays for callers.
+        const energy = (meta && meta.energy) || E.bondEnergy(p.z, q.z);
+        const actTemp = 600 + energy * 2;
+        const actEnergy = energy * 2.2;
         const temp = (p.temp + q.temp) / 2;
         const settling = meta && meta.grace > 0;
         // A freshly formed bond is still shedding its formation energy into a
@@ -1772,13 +1818,13 @@
         // even though its dissociation temperature is above 2000 K. Real
         // thermal rupture is handled by `temp`; a purely mechanical hit must
         // be either near that activation range or genuinely extreme.
-        const mechanical = ce > act.energy * (settling ? 4 : 1) &&
-          (temp > act.temp * 0.55 || ce > act.energy * 8);
-        const breaks = temp > act.temp || mechanical;
+        const mechanical = ce > actEnergy * (settling ? 4 : 1) &&
+          (temp > actTemp * 0.55 || ce > actEnergy * 8);
+        const breaks = temp > actTemp || mechanical;
         if (breaks) {
           this.breakBond(p, q);
           this.emit((p.x + q.x) / 2, (p.y + q.y) / 2,
-                    'bond broken · ' + Math.round(act.energy) + ' kJ', null);
+                    'bond broken · ' + Math.round(actEnergy) + ' kJ', null);
         }
       }
     }
@@ -2054,7 +2100,7 @@
         // even though 835 K is far below its dissociation temperature.
         const grp = this.spawnMolecule(spec.f, {
           x: mx, y: my, count: 1, temp: Te, arrange: 'single',
-          noThermo: true, grace: 0.35
+          noThermo: true, grace: 0.35, skipPhaseUpdate: true
         });
         const groupMade = [];
         grp.forEach(function (p) {
@@ -2239,6 +2285,11 @@
                 const ea = E.byZ.get(p.z), eb = E.byZ.get(q.z);
                 if (Te < (ea && ea.melt || 1500) && Te < (eb && eb.melt || 1500)) continue;
               }
+              // Arrhenius kinetics: a probability, not an instant conversion.
+              // Roll before the expensive group search; a rejected candidate
+              // needs no BFS and no reactant arrays at all.
+              const prob = clamp(arrhenius(rule, Te) * dt, 0, 1);
+              if (Math.random() > prob) continue;
               const participants = this.gatherReactants(rule, p, q, entry.swapped);
               if (!participants) continue;
               // Surface passivation: at low temperature only an exposed,
@@ -2254,9 +2305,6 @@
               }
               if (!allowed) continue;
               if (isCompound) compoundCandidate = true;
-              // Arrhenius kinetics: a probability, not an instant conversion.
-              const prob = clamp(arrhenius(rule, Te) * dt, 0, 1);
-              if (Math.random() > prob) continue;
               const rank = rankOf(rule);
               if (rank >= bestRank) continue;
               bestRank = rank;

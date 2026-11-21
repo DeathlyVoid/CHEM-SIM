@@ -75,7 +75,8 @@
     c.addEventListener('mousedown', function (ev) {
       const p = self.localPos(ev);
       self.state.mouse.x = p.x; self.state.mouse.y = p.y; self.state.mouse.down = true; self.state.mouse.inside = true;
-      c.focus && c.focus();
+      // Clicking the viewport must not leave the canvas focused. Keyboard
+      // shortcuts are bound on window, so no focus grant is needed here.
       if (ev.button === 1 || self.space) {
         self.beginPan(p);
         ev.preventDefault(); return;
