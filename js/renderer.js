@@ -452,8 +452,8 @@
       const mx = (f.ox + f.tx) / 2, my = (f.oy + f.ty) / 2;
       ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const lines = [
-        f.newtons.toFixed(1) + ' N',
-        'Δv ≈ ' + f.dv.toFixed(1) + ' u/s',
+        f.newtons.toFixed(1) + ' N' + (f.multiplier > 1 ? ' ×' + f.multiplier : ''),
+        'Δv ≤ ' + f.dv.toFixed(1) + ' u/s',
         f.count + (f.count === 1 ? ' atom' : ' atoms')
       ];
       lines.forEach(function (line, i) {

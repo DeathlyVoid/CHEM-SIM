@@ -146,10 +146,17 @@
     // demonstration because the real process also needs iron catalyst + pressure.
     { id:'cmp h2cl2', a:1,  b:17, reactants:[{f:'H2',n:1},{f:'Cl2',n:1}], products:[{f:'HCl',n:2}],                    Tact:420, Ea:850,  dH:-185, rate:60, label:'H2 + Cl2 -> 2 HCl',                 mode:'compound', compound:true },
     { id:'cmp h2o',   a:1,  b:8,  reactants:[{f:'H2',n:2},{f:'O2',n:1}],   products:[{f:'H2O',n:2}],                    Tact:800, Ea:1300, dH:-572, rate:60, label:'2 H2 + O2 -> 2 H2O',               mode:'compound', compound:true },
-    { id:'cmp nh3',   a:7,  b:1,  reactants:[{f:'N2',n:1},{f:'H2',n:3}],   products:[{f:'NH3',n:2}],                    Tact:650, Ea:1400, dH:-92,  rate:60, label:'N2 + 3 H2 -> 2 NH3',               mode:'compound', compound:true },
+    { id:'cmp nh3',   a:7,  b:1,  reactants:[{f:'N2',n:1},{f:'H2',n:3}],   products:[{f:'NH3',n:2}],                    Tact:650, Ea:1400, dH:-92,  rate:60, label:'N2 + 3 H2 -> 2 NH3',               mode:'compound', compound:true, pressureBar:200 },
     { id:'cmp ch4',   a:6,  b:8,  reactants:[{f:'CH4',n:1},{f:'O2',n:2}],  products:[{f:'CO2',n:1},{f:'H2O',n:2}],      Tact:850, Ea:1600, dH:-890, rate:60, label:'CH4 + 2 O2 -> CO2 + 2 H2O',       mode:'compound', compound:true },
     { id:'cmp co2',   a:6,  b:8,  reactants:[{f:'CO',n:2},{f:'O2',n:1}],   products:[{f:'CO2',n:2}],                    Tact:900, Ea:1500, dH:-566, rate:60, label:'2 CO + O2 -> 2 CO2',               mode:'compound', compound:true },
     { id:'cmp co',    a:6,  b:8,  reactants:[{f:'C',n:1},{f:'O2',n:1}],    products:[{f:'CO2',n:1}],                    Tact:900, Ea:1500, dH:-394, rate:60, label:'C + O2 -> CO2',                   mode:'compound', compound:true },
+
+    // Zero-barrier gas-phase acid/base association. NH3 and HCl are both real
+    // catalogue molecules at 293 K: ΔH ≈ -176 kJ/mol, ΔS ≈ -285 J/mol/K, so
+    // ΔG ≈ -91 kJ/mol and the white smoke forms on contact without ignition.
+    // The reverse rule only becomes favourable near NH4Cl's decomposition point.
+    { id:'cmp nh3hcl', a:7, b:1,  reactants:[{f:'NH3',n:1},{f:'HCl',n:1}],  products:[{f:'NH4Cl',n:1}],             Tact:0,   Ea:0,    dH:-176, rate:120, instant:true, label:'NH3 + HCl -> NH4Cl',             mode:'compound', compound:true },
+    { id:'cmp nh4cl decomp', a:7, b:1, reactants:[{f:'NH4Cl',n:1}],        products:[{f:'NH3',n:1},{f:'HCl',n:1}], Tact:611, Ea:900, dH:176,  rate:60,  label:'NH4Cl -> NH3 + HCl',             mode:'compound', compound:true, reverse:true },
 
     // Metal + O2 molecules with textbook ΔH°f values. Free-atom rules above
     // carry atomisation-corrected heats; these consume an intact O2 group, so
@@ -167,6 +174,12 @@
   // Reactive metals with a stoichiometric oxide must use their named oxidation
   // rule; a generic 1:1 metal+oxygen bond would invent impossible formulas.
   const OXIDE_METALS = new Set(Object.keys(E.METAL_OXIDES).map(Number));
+  // Protective oxide scales are extended solid networks. Their survival is
+  // governed by METAL_OXIDES[].breakdown, not by a molecular decomposition
+  // temperature; applying both gates made hot manganese refuse to oxidise.
+  const NETWORK_OXIDE_FORMULAS = new Set(Object.keys(E.METAL_OXIDES).map(function (z) {
+    return E.METAL_OXIDES[z].oxide;
+  }));
   // The medium is a global environment, not a paintbrush. Each preset spawns a
   // faint cloud of real background particles that exchange heat and nudge the
   // foreground atoms. `count` is the number of background atoms in the volume.
@@ -703,7 +716,10 @@
   World.prototype.formBond = function (a, b, wantedOrder, opts) {
     if (!a || !b || a === b) return null;
     opts = opts || {};
-    const type = E.bondType(a.z, b.z);
+    // Ammonium salts need an N–Cl ionic contact even though the generic
+    // nonmetal rule calls N–Cl covalent. Only curated spawn topologies may
+    // override the type; normal chemistry still uses the element rule.
+    const type = opts.type || E.bondType(a.z, b.z);
     const lattice = networkBond(type);
     // Noble metals stay monatomic: no oxides, no mixed alloys, no fake salts.
     // They still sit next to other metals but never form a chemical bond.
@@ -759,12 +775,22 @@
     // limited by the real oxidation states of both elements and remembered on
     // the bond so breaking it reverses exactly what formation transferred.
     const enA = a.en, enB = b.en;
-    if (!opts.noCharge && (type === 'ionic' || type === 'polar covalent')) {
-      const donor = enA < enB ? a : b, acceptor = enA < enB ? b : a;
-      const full = (type === 'ionic' ? 1 : 0.35) * (current ? add : want);
-      const donorRoom = Math.max(0, oxidationCap(donor.z, true) - Math.max(0, donor.charge));
-      const acceptorRoom = Math.max(0, oxidationCap(acceptor.z, false) - Math.max(0, -acceptor.charge));
-      const amount = Math.min(full, donorRoom, acceptorRoom);
+    if (!opts.noCharge && (type === 'ionic' || type === 'polar covalent' || opts.transfer)) {
+      let donor, acceptor, amount;
+      if (opts.transfer && opts.transfer.donor && opts.transfer.acceptor) {
+        // Curated ions do not follow raw electronegativity: Br and I are a
+        // little less electronegative than N, but ammonium halides are still
+        // [NH4]+ X-. The forced direction is stored so bond breaking reverses
+        // exactly the same transfer.
+        donor = opts.transfer.donor; acceptor = opts.transfer.acceptor;
+        amount = Math.max(0, Number(opts.transfer.amount) || 0);
+      } else {
+        donor = enA < enB ? a : b; acceptor = enA < enB ? b : a;
+        const full = (type === 'ionic' ? 1 : 0.35) * (current ? add : want);
+        const donorRoom = Math.max(0, oxidationCap(donor.z, true) - Math.max(0, donor.charge));
+        const acceptorRoom = Math.max(0, oxidationCap(acceptor.z, false) - Math.max(0, -acceptor.charge));
+        amount = Math.min(full, donorRoom, acceptorRoom);
+      }
       if (amount > 0) {
         donor.charge += amount; acceptor.charge -= amount;
         meta.transfer = { donor: donor.id, amount: amount };
@@ -1054,10 +1080,64 @@
                        (type === 'ionic' ? 1.15 : (type === 'metallic' ? 0.8 : 1));
         limit = Math.min(limit, 600 + energy * 2);
       });
+      // A measured decomposition point is a harder limit than the generic bond
+      // estimate. Only discrete solids are capped here: a gas is stable above
+      // its boiling point, and bulk oxide films already use their own breakdown
+      // temperature instead of a molecular dissociation limit.
+      const th = E.compoundThermo && E.compoundThermo(spec.f);
+      if (th && th.measured && th.state === 'solid' && th.decompositionTemp &&
+          !NETWORK_OXIDE_FORMULAS.has(spec.f)) {
+        limit = Math.min(limit, th.decompositionTemp);
+      }
     });
     const profile = { limit: limit, cap: cap };
     PRODUCT_STABILITY_CACHE.set(rule.id, profile);
     return profile;
+  }
+
+  // Reaction entropy is derived once from standard molar entropies. Units are
+  // kJ/mol/K so ΔH - TΔS stays in kJ/mol like the existing dH field.
+  const REACTION_DS_CACHE = new WeakMap();
+  function reactionEntropy(rule) {
+    if (rule.dS != null) return rule.dS;
+    if (REACTION_DS_CACHE.has(rule)) return REACTION_DS_CACHE.get(rule);
+    let s = 0, known = true;
+    const add = function (spec, sign) {
+      const th = E.compoundThermo && E.compoundThermo(spec.f);
+      if (!th || th.entropy == null) { known = false; return; }
+      s += sign * (spec.n || 1) * th.entropy / 1000;
+    };
+    rule.products.forEach(function (spec) { add(spec, 1); });
+    rule.reactants.forEach(function (spec) { add(spec, -1); });
+    let result = known ? s : null;
+    // Haber's demo models an industrial compressed vessel. Four moles of gas
+    // become two, so raising the pressure lowers the reactants' entropy more
+    // than the product's and keeps ΔG negative at the ignition temperature.
+    // 0.008314 kJ/mol/K is the gas constant in the units used here.
+    if (result != null && rule.pressureBar > 1) {
+      let gasDelta = 0;
+      function countGas(spec, sign) {
+        const th = E.compoundThermo && E.compoundThermo(spec.f);
+        if (th && th.state === 'gas') gasDelta += sign * (spec.n || 1);
+      }
+      rule.products.forEach(function (spec) { countGas(spec, 1); });
+      rule.reactants.forEach(function (spec) { countGas(spec, -1); });
+      result -= 0.008314 * Math.log(rule.pressureBar) * gasDelta;
+    }
+    REACTION_DS_CACHE.set(rule, result);
+    return result;
+  }
+
+  // Spontaneity gate. Rules without measured entropy keep the older
+  // enthalpy-only behaviour rather than inventing a free-energy result.
+  function gibbsAllowed(rule, T) {
+    const dS = reactionEntropy(rule);
+    if (dS == null) return true;
+    return (rule.dH || 0) - T * dS < 0;
+  }
+
+  function activationTemp(rule) {
+    return rule.activation_temp == null ? rule.Tact : rule.activation_temp;
   }
 
   // Rest lengths use real covalent radii (pm) scaled into simulation units.
@@ -1185,7 +1265,28 @@
     const desc = E.describeMolecule ? E.describeMolecule(parts) : null;
     const productPhase = desc && E.moleculePhase ? E.moleculePhase(desc, temp) : null;
 
-    const bonds0 = buildTopology(valences, zs);
+    // NH4Cl is [NH4]+ Cl-, not a five-coordinate nitrogen molecule. The generic
+    // valence builder cannot express that, so make the ammonium ion explicitly
+    // and give the N–Cl contact an ionic bond type before formBond sees it.
+    const ionicBonds = new Set();
+    const neutralBonds = new Set();
+    let bonds0;
+    const ammonium = /^NH4(Cl|Br|I|F)$/.test(canonical) && parts.length === 6 &&
+      zs[0] === 7 && zs[1] === 1 && zs[2] === 1 && zs[3] === 1 && zs[4] === 1;
+    if (ammonium) {
+      valences[0] = 4; // four N–H bonds; the chloride contact is a network link
+      bonds0 = new Map();
+      for (let i = 1; i <= 4; i++) {
+        bonds0.set('0:' + i, 1);
+        // Formal charges belong on N and Cl, not as partial charges on every
+        // N–H link. The ionic contact below transfers one electron exactly.
+        neutralBonds.add('0:' + i);
+      }
+      bonds0.set('0:5', 1);
+      ionicBonds.add('0:5');
+    } else {
+      bonds0 = buildTopology(valences, zs);
+    }
 
     for (let m = 0; m < n; m++) {
       const bonds = new Map(bonds0);
@@ -1302,6 +1403,7 @@
       const group = parts.map(function (part, i) {
         const p = this.add(new Particle(part.z, ox + pos[i].x, oy + pos[i].y, temp));
         if (productPhase) p.phase = productPhase;
+        if (ammonium && i === 0) p.valence = 4;
         p.flash = 0.5;
         p.reactCooldown = 0.6;
         made.push(p);
@@ -1311,7 +1413,11 @@
         const pair = k.split(':').map(Number);
         this.formBond(group[pair[0]], group[pair[1]], o, {
           quiet:true, noThermo:!!opts.noThermo,
-          grace:opts.grace == null ? BOND_GRACE : opts.grace
+          noCharge:neutralBonds.has(k),
+          grace:opts.grace == null ? BOND_GRACE : opts.grace,
+          type: ionicBonds.has(k) ? 'ionic' : undefined,
+          transfer: ammonium && ionicBonds.has(k)
+            ? { donor: group[0], acceptor: group[5], amount: 1 } : undefined
         });
       }, this);
       // Never hand back a half-bonded molecule. If the topology failed, roll
@@ -2268,7 +2374,11 @@
               const entry = entries[ri], rule = entry.rule;
               const isCompound = rule.mode === 'compound';
               if (compoundCandidate && !isCompound) continue;
-              if (Te < rule.Tact) continue;
+              if (Te < activationTemp(rule)) continue;
+              // Spontaneity: ΔG = ΔH - TΔS must be negative at the local
+              // temperature. This is what makes NH3 + HCl happen at 293 K while
+              // stopping the reverse until NH4Cl is actually unstable.
+              if (!gibbsAllowed(rule, Te)) continue;
               // The reverse of bond breaking: if the products would be hotter
               // than their own dissociation temperature — either from the
               // medium or from the exothermic enthalpy about to be released —
@@ -2288,8 +2398,8 @@
               // Arrhenius kinetics: a probability, not an instant conversion.
               // Roll before the expensive group search; a rejected candidate
               // needs no BFS and no reactant arrays at all.
-              const prob = clamp(arrhenius(rule, Te) * dt, 0, 1);
-              if (Math.random() > prob) continue;
+              const prob = rule.instant ? 1 : clamp(arrhenius(rule, Te) * dt, 0, 1);
+              if (prob < 1 && Math.random() > prob) continue;
               const participants = this.gatherReactants(rule, p, q, entry.swapped);
               if (!participants) continue;
               // Surface passivation: at low temperature only an exposed,

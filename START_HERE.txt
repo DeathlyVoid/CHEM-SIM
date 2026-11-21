@@ -34,7 +34,10 @@ THE TOOLS (left side)
                 mouse button and drag away from it. An arrow appears showing
                 the force in newtons and the speed each atom will gain.
                 Release to push. A longer drag = a stronger push; heavier
-                atoms move less. Force strength is adjustable in settings.
+                atoms move less. With this tool active, press 1 through 9 to
+                multiply the push (1 normal, 9 maximum) without needing an
+                impossible screen drag. The badge beside "Force" shows the
+                current multiplier. Force strength is adjustable in settings.
   Drop    (D)   click anywhere to place more atoms
   Heat    (H)   drag over atoms to heat them up
   Cold    (C)   drag over atoms to cool them down
@@ -66,10 +69,24 @@ never count toward the atom total and are not saved.
 
 Type "medium water" or "mediumtemp 350" in the command line if you prefer.
 Your medium choice and its temperature are saved with the settings, so they are
-still there after a reload. The atom scene has its own save/load: use the "save"
-and "load" buttons at the top right. "clear" asks for confirmation with a
-"clear + don't show again" button; you can switch confirmation back on in
-Settings. Your discovered compounds stay saved even when the scene is emptied.
+still there after a reload.
+
+SAVING YOUR WORLD
+-----------------
+The scene AUTOSAVES as you work and again when you close the page. The "save"
+and "load" buttons at the top right use that autosave. Press "saves" to open the
+named slot panel: type a name and press "save slot" to keep several different
+worlds in this browser, then type the same name and press "load slot" to return
+to one. Each listed slot also has a "file" button that downloads a portable
+.chemsim.json file. "export autosave" downloads the current autosave, and
+"import file..." brings a downloaded save back in as a new slot, so you can move
+a world to another computer. Files are the only way to carry saves between
+browsers or profiles because a normal web page is not allowed to write arbitrary
+folders on your disk.
+
+"clear" asks for confirmation with a "clear + don't show again" button; you can
+switch confirmation back on in Settings. Your discovered compounds stay saved
+even when the scene is emptied.
 
 
 HOVERING & THE COMPOUND INDEX
@@ -78,7 +95,10 @@ Hover over a bonded group and a tooltip shows its FORMULA and NAME, for
 example "H2O  Water", "NaCl  Sodium chloride" or "HCl  Hydrogen chloride".
 It also shows the NET CHARGE, the LIVE TEMPERATURE and a STABILITY state
 (STABLE / EXCITED / UNSTABLE) — all refresh while you hold the mouse still, so
-you can watch a hot or reacting group change without moving. The exact atom
+you can watch a hot or reacting group change without moving. A real compound
+also shows its measured FORMATION ENTHALPY, ENTROPY, DECOMPOSITION LIMIT and
+293 K STATE. The compound index cards carry the same numbers in their hover
+text. The exact atom
 under your cursor keeps a gold ring; the other atoms in that molecule get a
 faint gold ring so you can see the whole compound. The bright line is the bond.
 Unknown combinations get an automatic chemistry-style name.
@@ -173,7 +193,8 @@ A few examples:
   timescale 3600             make chemistry/clock run 1 hour per second
   track                      follow the hovered atom or compound
   clear                      empty the world
-  save / load                save or reload your creation (bonds are kept)
+  save / load                save or reload the current autosave
+  saves                      open named slots and file import/export
 
 
 CHEMICAL REACTIONS
@@ -181,7 +202,7 @@ CHEMICAL REACTIONS
 Atoms react when they get hot enough. A bright line means two atoms are
 bonded, and a flash with a label appears when a reaction happens.
 
-There are 40 named reactions plus a conservative rule for other element pairs.
+There are 42 named reactions plus a conservative rule for other element pairs.
 The exact pathway count is shown in Help. Every named reaction is fully balanced
 at the atomic level and carries a real ignition temperature, activation energy
 and enthalpy, so chemistry behaves like chemistry rather than a hot
@@ -210,7 +231,8 @@ free atoms. These direct recipes are built in:
   4 Fe + 3 O2 -> 2 Fe2O3    2 Zn + O2 -> 2 ZnO
   4 Ta + 5 O2 -> 2 Ta2O5    4 Al + 3 O2 -> 2 Al2O3
   4 Cr + 3 O2 -> 2 Cr2O3    Mn + O2 -> MnO2
-  U + O2 -> UO2
+  U + O2 -> UO2             NH3 + HCl -> NH4Cl
+  NH4Cl -> NH3 + HCl        (reverse, near 611 K)
 Spawn the intact molecules from the compound index, then heat the mixture above
 that recipe's ignition temperature. A cold mixture does nothing; heat makes it
 convert straight to the balanced products.
@@ -240,8 +262,15 @@ metals stay metallic, iron oxide stays put, and solid metals never spontaneously
 turn into an alloy. Heat the region with the heat tool (or "heat N") and once
 it crosses the threshold the reaction starts. Above the threshold the rate
 follows an ARRHENIUS curve — it grows exponentially with temperature, so a small
-extra amount of heat makes a big difference. There is no random instant
-conversion at room temperature.
+extra amount of heat makes a big difference.
+
+A reaction also needs NEGATIVE GIBBS FREE ENERGY at the local temperature:
+ΔG = ΔH − TΔS. Enthalpy and entropy come from real compound data where it is
+known. This is why most mixtures still need heat even when a reaction releases
+energy. The one zero-barrier pair is ammonia + hydrogen chloride: NH3 and HCl
+are both real room-temperature molecules, ΔG is about −91 kJ/mol at 293 K, so
+the white smoke of NH4Cl forms on contact without ignition. Heating the salt to
+about 611 K reverses it; that reverse step is deliberately endothermic.
 
 Thermite needs a genuine ignition: zinc reduces iron(III) oxide only above
 about 1180 K (> 900 C), aluminium above about 1470 K (> 1200 C). Once started, the large

@@ -65,6 +65,8 @@ kbd{background:#14211c;border:1px solid var(--line);border-bottom-color:#2c4038;
 .tool .glyph{width:22px;text-align:center;color:var(--cyan)}
 .tool .tname{flex:1}
 .tool.active .glyph{color:var(--accent)}
+.tool .mult{color:var(--cyan);font-size:9px;border:1px solid var(--line);border-radius:3px;padding:0 4px;min-width:24px;text-align:center}
+.tool.active .mult{border-color:#1f6b47;background:#0b1a13}
 
 /* fields */
 .field{display:block;color:var(--dim);font-size:10px;margin:7px 0}
@@ -151,6 +153,15 @@ select:focus,.search:focus,input[type=number]:focus{border-color:var(--accent)}
 .big-detail{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;max-width:520px}
 .settings-modal{width:min(460px,92vw)}
 .confirm-modal{width:min(460px,92vw)}
+.saves-modal{width:min(640px,92vw)}
+.save-new{display:flex;gap:6px;align-items:center;margin:10px 0}
+.save-new input[type=text]{flex:1;min-width:0;background:#0b1310;border:1px solid var(--line);border-radius:3px;padding:7px 8px;color:var(--text);outline:none}
+.save-new input[type=text]:focus{border-color:var(--accent)}
+.saves-list{max-height:44vh;overflow-y:auto;border-top:1px solid var(--line)}
+.save-row{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.save-info{flex:1;min-width:0;font-size:11px;line-height:1.5}
+.save-info small{color:var(--dim);font-size:9px}
+.save-actions{display:flex;gap:4px;flex:0 0 auto}
 .dialog-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .dialog-actions .btn{flex:1 1 130px}
 

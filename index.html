@@ -37,6 +37,7 @@
       <button id="btn-help" class="btn">? help</button>
       <button id="btn-save" class="btn" title="Save the current scene in this browser">save</button>
       <button id="btn-load" class="btn" title="Load the last saved scene">load</button>
+      <button id="btn-saves" class="btn" title="Named save slots and portable save files">saves</button>
       <button id="btn-pause" class="btn">|| pause</button>
       <button id="btn-clear" class="btn danger">clear</button>
     </div>
@@ -46,12 +47,12 @@
     <div class="panel-title">TOOLS</div>
     <button class="tool active" data-tool="select"><span class="glyph">[ ]</span><span class="tname">Select</span><kbd>V</kbd></button>
     <button class="tool" data-tool="move"><span class="glyph">&lt;&gt;</span><span class="tname">Move</span><kbd>M</kbd></button>
-    <button class="tool" data-tool="force"><span class="glyph">-&gt;</span><span class="tname">Force</span><kbd>F</kbd></button>
+    <button class="tool" data-tool="force"><span class="glyph">-&gt;</span><span class="tname">Force</span><span id="force-mult-val" class="mult">×1</span><kbd>F</kbd></button>
     <button class="tool" data-tool="drop"><span class="glyph">+</span><span class="tname">Drop</span><kbd>D</kbd></button>
     <button class="tool" data-tool="heat"><span class="glyph">^^</span><span class="tname">Heat ray</span><kbd>H</kbd></button>
     <button class="tool" data-tool="cold"><span class="glyph">vv</span><span class="tname">Cold ray</span><kbd>C</kbd></button>
     <button id="btn-track" class="tool"><span class="glyph">(&gt;)</span><span class="tname">Track object</span><kbd>T</kbd></button>
-    <div class="hintbox"><b>Move</b> sticks atoms to your cursor and ignores physics. <b>Force</b>: click an atom (or select a group first), drag to aim, release to push. <b>Track</b> keeps the camera centred on what you hover or select.</div>
+    <div class="hintbox"><b>Move</b> sticks atoms to your cursor and ignores physics. <b>Force</b>: click an atom (or select a group first), drag to aim, release to push. Press <b>1–9</b> with the force tool active to multiply the push. <b>Track</b> keeps the camera centred on what you hover or select.</div>
 
     <div class="panel-title mt">MEDIUM</div>
     <div class="viewbtns">
@@ -182,9 +183,9 @@
           <div><kbd>+ / −</kbd> zoom in / out</div><div><kbd>Esc</kbd> clear selection, tracking or close a dialog</div>
         </div>
         <p class="dim">Keys shown here are the defaults; the toolbar and <b>settings</b> show your current bindings. Every shortcut can be changed there (clear a box to disable it). Copy/paste keeps bonds and charges, so a whole molecule can be duplicated intact.</p>
-        <p class="dim">Use the <b>save</b> and <b>load</b> buttons to keep a scene in this browser. <b>clear</b> asks for confirmation until you choose “don’t show again”; you can turn confirmation back on in <b>settings</b>. Your discovered compounds stay saved.</p>
+        <p class="dim">Your scene <b>autosaves</b> as you work and when you close the page. <b>save</b> and <b>load</b> work on that autosave. Press <b>saves</b> to keep several named worlds, export one to a file, or import a save from another computer. <b>clear</b> asks for confirmation until you choose “don’t show again”; you can turn confirmation back on in <b>settings</b>. Your discovered compounds stay saved.</p>
         <h3>Force tool</h3>
-        <p class="dim">Select one atom with <b>F</b> and click it, or use <b>V</b> to box-select a group first and then press <b>F</b>. Hold the mouse button and drag away from the atoms: an arrow appears with the force in <b>newtons</b> and the speed each atom will gain. Release to apply the push. Bigger drag = bigger force; heavier atoms move less.</p>
+        <p class="dim">Select one atom with <b>F</b> and click it, or use <b>V</b> to box-select a group first and then press <b>F</b>. Hold the mouse button and drag away from the atoms: an arrow stays attached to them and shows the force in <b>newtons</b> and the largest speed any target atom will gain. Release to apply the push. Bigger drag = bigger force; heavier atoms move less. While the force tool is active, press <b>1</b> through <b>9</b> to multiply the push without needing an impossible screen drag.</p>
         <h3>Command line</h3>
         <p class="dim">Type <b>help</b> in the bottom bar for the full list. Examples:</p>
         <pre>spawn fe solid 300 60
@@ -198,10 +199,12 @@ medium water      <span style="color:#638274">// air / water / oil / vacuum</spa
 mediumtemp 350
 timescale 3600    <span style="color:#638274">// 1 hour per second</span>
 track             <span style="color:#638274">// follow hovered object</span>
-save / load       <span style="color:#638274">// keeps bonds &amp; charges</span>
+save / load       <span style="color:#638274">// current autosave, keeps bonds &amp; charges</span>
+saves             <span style="color:#638274">// named slots + file import/export</span>
 clear</pre>
         <h3>Compound index</h3>
         <p class="dim">Whenever a real compound reacts or is hovered, its formula and name are saved in the <b>compound index</b> on the right. The index survives closing the browser. Its header shows <b>found</b> (your permanent discoveries), <b>in world</b> (how many distinct compounds are on the canvas right now) and the <span id="possible-compounds">?</span> compounds the model can describe. Clearing the world drops <b>in world</b> to 0 but keeps your discoveries. Click any card to select that compound, then use <b>spawn</b> exactly like you do with an element. Spawns at the cursor stay inside the brush circle: if the circle is too small for many copies, fewer are spawned rather than leaking outside it. The search box searches the whole catalogue, even compounds you have not found yet. A pile of iron atoms is labelled <b>Pure Iron lattice</b>, not a fake formula like “Fe44 cluster” — metals form a bulk lattice, not discrete molecules, so they are not compounds and are not saved in the index.</p>
+        <p class="dim">Hover a compound to see its measured formation enthalpy, entropy, decomposition limit and 293 K state. A reaction only runs when the local temperature clears its ignition gate and its Gibbs free energy is negative. Zero-barrier acid–base pairs are the exception: <b>ammonia + hydrogen chloride</b> makes <b>ammonium chloride</b> as soon as the two molecules touch at room temperature; heating the salt back up reverses it.</p>
         <h3>Names &amp; daily quest</h3>
         <p class="dim">Names follow real conventions. Common molecules use their everyday names: <b>Water</b>, <b>Ammonia</b>, <b>Hydrazine</b>, <b>Diazene</b>, <b>Methane</b>, <b>Hydrogen peroxide</b> and <b>Iron(III) oxide (Rust)</b>. A cluster of two metals is named from its real atomic ratio: zinc + uranium at the right proportions becomes <b>UZn12</b> or <b>U2Zn17</b> intermetallic, near-equal mixes are a <b>solid solution</b>, and other ratios print their counts. One metal becomes <b>Pure Iron lattice</b>. Salts use Stock numbers like <b>Iron(II) oxide</b> instead of Greek prefixes. Prefixes such as mono-/di-/tri- and the -ide ending are only used for two different non-metals, e.g. <b>carbon dioxide</b>.</p>
         <p class="dim">The <b>DAILY QUEST</b> panel on the right has one small goal each day: <b>make a compound</b>. Spawn any ready-made molecule from the Compound Index, or react atoms together to form one. It ticks off automatically and saves in this browser; a new quest appears the next day.</p>
@@ -285,6 +288,29 @@ heat 700        <span style="color:#638274">// watch HCl form</span></pre>
         </div>
         <p class="dim">Settings are saved automatically in this browser. Temperature units change every readout in the app; the simulation itself always runs in kelvin. Third-body stabilisation is the real rule that lets two atoms keep a new bond: a nearby atom or the medium carries away the extra energy.</p>
         <button id="btn-reset-settings" class="btn small wide">reset settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="saves-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Save slots">
+    <div class="modal saves-modal">
+      <div class="modal-head"><span>SAVES // named slots</span><button id="btn-close-saves" class="mini">x close</button></div>
+      <div class="modal-body">
+        <p class="dim">The scene autosaves as you work and when you close the page. Named slots here are kept in this browser. Use <b>file</b> to download a portable save, or import one from another computer.</p>
+        <p class="dim">autosave: <b id="autosave-status">no autosave yet</b></p>
+        <div class="save-new">
+          <input id="save-slot-name" type="text" maxlength="40" placeholder="slot name" aria-label="Slot name">
+          <button id="btn-slot-save" class="btn small">save slot</button>
+          <button id="btn-slot-load" class="btn small">load slot</button>
+          <button id="btn-slot-export" class="btn small">file</button>
+        </div>
+        <div id="saves-list" class="saves-list"></div>
+        <div class="dialog-actions">
+          <button id="btn-saves-export" class="btn small">export autosave</button>
+          <button id="btn-saves-import" class="btn small">import file…</button>
+          <input id="import-save-file" type="file" accept=".json,application/json" class="hidden">
+          <button id="btn-saves-cancel" class="btn small">close</button>
+        </div>
       </div>
     </div>
   </div>

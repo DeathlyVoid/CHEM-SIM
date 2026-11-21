@@ -464,6 +464,91 @@
     if (old.boil == null && r.boil != null) old.boil = r.boil;
   });
 
+  // Standard-state thermochemistry for the compounds the reaction engine can
+  // actually make, plus the gas-phase atoms used by the atomisation-corrected
+  // recipes. h = ΔfH° at 298 K in kJ/mol; s = S° at 298 K in J/mol/K;
+  // decomp = measured decomposition (or decomposition-before-boiling) limit in K.
+  // Values are from CODATA,
+  // JANAF/NIST and standard thermodynamic tables. Anything not listed here is
+  // returned as estimated so the UI never presents a guessed number as measured.
+  const COMPOUND_THERMO = {
+    H:      { h:218.0,   s:114.7,  state:'gas' },
+    H2:     { h:0,       s:130.7,  state:'gas' },
+    Cl:     { h:121.3,   s:165.2,  state:'gas' },
+    Cl2:    { h:0,       s:223.1,  state:'gas' },
+    O:      { h:249.2,   s:161.1,  state:'gas' },
+    O2:     { h:0,       s:205.2,  state:'gas' },
+    O3:     { h:142.7,   s:238.9,  state:'gas' },
+    N:      { h:472.7,   s:153.3,  state:'gas' },
+    N2:     { h:0,       s:191.6,  state:'gas' },
+    C:      { h:716.7,   s:158.1,  state:'gas' },
+    Na:     { h:107.5,   s:153.7,  state:'solid' },
+    Mg:     { h:147.1,   s:148.6,  state:'solid' },
+    Fe:     { h:415.5,   s:180.5,  state:'solid' },
+    Zn:     { h:130.7,   s:161.2,  state:'solid' },
+    Al:     { h:326.4,   s:164.6,  state:'solid' },
+    Ta:     { h:782.0,   s:190.0,  state:'solid' },
+    U:      { h:536.0,   s:200.0,  state:'solid' },
+    Cr:     { h:396.6,   s:174.0,  state:'solid' },
+    Mn:     { h:280.7,   s:173.0,  state:'solid' },
+    HCl:    { h:-92.3,   s:186.9,  state:'gas' },
+    HF:     { h:-273.3,  s:173.8,  state:'gas' },
+    HBr:    { h:-36.4,   s:198.7,  state:'gas' },
+    HI:     { h:26.5,    s:206.6,  state:'gas' },
+    H2O:    { h:-241.8,  s:188.8,  state:'liquid' },
+    H2O2:   { h:-187.8,  s:109.6,  state:'liquid', decomp:423 },
+    NaCl:   { h:-411.2,  s:72.1,   state:'solid', decomp:1686 },
+    NH3:    { h:-45.9,   s:192.8,  state:'gas' },
+    NH4Cl:  { h:-314.4,  s:94.6,   state:'solid', decomp:611 },
+    CH4:    { h:-74.8,   s:186.3,  state:'gas' },
+    CO:     { h:-110.5,  s:197.7,  state:'gas' },
+    CO2:    { h:-393.5,  s:213.8,  state:'gas' },
+    MgO:    { h:-601.6,  s:26.9,   state:'solid', decomp:3600 },
+    FeO:    { h:-272.0,  s:60.8,   state:'solid', decomp:3414 },
+    FeCl3:  { h:-405.0,  s:129.0,  state:'solid', decomp:588 },
+    Fe2O3:  { h:-824.2,  s:87.4,   state:'solid', decomp:3134 },
+    ZnO:    { h:-350.5,  s:43.6,   state:'solid', decomp:2360 },
+    Al2O3:  { h:-1675.7, s:50.9,   state:'solid', decomp:3250 },
+    Ta2O5:  { h:-2046.0, s:143.0,  state:'solid', decomp:3600 },
+    UO2:    { h:-1085.0, s:77.8,   state:'solid', decomp:4400 },
+    Cr2O3:  { h:-1139.7, s:81.2,   state:'solid', decomp:4000 },
+    MnO2:   { h:-520.0,  s:53.1,   state:'solid', decomp:808 },
+    CaO:    { h:-635.1,  s:39.8,   state:'solid', decomp:3123 },
+    NaOH:   { h:-425.6,  s:64.5,   state:'solid', decomp:1663 },
+    KOH:    { h:-424.7,  s:78.9,   state:'solid', decomp:1600 },
+    SO2:    { h:-296.8,  s:248.2,  state:'gas' },
+    SO3:    { h:-395.7,  s:256.8,  state:'gas' },
+    N2H4:   { h:50.6,    s:121.2,  state:'liquid' },
+    TiO2:   { h:-944.0,  s:49.9,   state:'solid', decomp:3200 },
+    ZrO2:   { h:-1100.6, s:50.4,   state:'solid', decomp:4700 }
+  };
+
+  // One accessor for hover cards, the compound index and reaction gating.
+  // Unknown formulas keep null enthalpy/entropy: a guessed energy would make a
+  // fake "spontaneous" result look authoritative.
+  function compoundThermo(formula) {
+    const known = COMPOUND_THERMO[formula] || {};
+    const real = REAL_COMPOUNDS[formula];
+    const phase = COMPOUND_PHASES[formula];
+    let state = known.state || (real && real.phase293) || null;
+    if (!state && phase && phase.melt != null && phase.boil != null) {
+      state = 293 < phase.melt ? 'solid' : (293 >= phase.boil ? 'gas' : 'liquid');
+    }
+    // A gas does not "decompose" at its boiling point, so only solids get a
+    // fallback stability limit from their phase data.
+    const decomp = known.decomp != null ? known.decomp
+      : (real && (real.decomp || real.decomposition)) ||
+        (state === 'solid' && phase && (phase.boil || phase.melt)) || null;
+    return {
+      formula: formula,
+      enthalpy: known.h != null ? known.h : null,
+      entropy: known.s != null ? known.s : null,
+      decompositionTemp: decomp,
+      state: state || 'unknown',
+      measured: known.h != null && known.s != null
+    };
+  }
+
   // Phase of a whole molecule/compound. Unknown formulas fall back to an
   // atom-count weighted average of their elements, so bulk metals still melt
   // and boil at their real temperatures.
@@ -825,6 +910,7 @@
     COMPOUND_NAMES: COMPOUND_NAMES, COMMON_NAMES: COMMON_NAMES,
     REAL_COMPOUNDS: REAL_COMPOUNDS,
     COMPOUND_PHASES: COMPOUND_PHASES, moleculePhase: moleculePhase,
+    COMPOUND_THERMO: COMPOUND_THERMO, compoundThermo: compoundThermo,
     COMPOUND_CATALOGUE: COMPOUND_CATALOGUE, parseCatalogueFormula: parseCatalogueFormula,
     canonicalFormulaFor: canonicalFormulaFor,
     METAL_OXIDES: METAL_OXIDES, INTERMETALLICS: INTERMETALLICS,

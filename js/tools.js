@@ -39,6 +39,16 @@
     return ev.key && ev.key.toLowerCase() === k.toLowerCase();
   };
 
+  ToolManager.prototype.setForceMultiplier = function (value) {
+    const n = clamp(Math.round(value), 1, 9);
+    this.state.settings.forceMultiplier = n;
+    if (this.drag && this.drag.mode === 'force') {
+      this.updateForcePreview(this.state.mouse.x, this.state.mouse.y);
+    }
+    if (this.hooks.onForceMultiplier) this.hooks.onForceMultiplier(n);
+    return n;
+  };
+
   ToolManager.prototype.setTool = function (name) {
     // Switching tools mid-gesture used to leave held atoms frozen or a drop
     // brush spawning while its overlay was gone. End any gesture cleanly.
@@ -234,7 +244,10 @@
         if (self.hooks.onTrack && self.state.tracked) self.hooks.onTrack(null);
         return;
       }
-      if (interactive) return;
+      // Number keys are the force multiplier even when the Force button still
+      // has focus after a click. They must still be ignored while typing.
+      const forceDigit = self.active === 'force' && !typing && /^[1-9]$/.test(ev.key);
+      if (interactive && !forceDigit) return;
       const k = (ev.key || '').toLowerCase();
       if (ev.ctrlKey || ev.metaKey) {
         if (k === 'c') { self.copy(); ev.preventDefault(); }
@@ -245,6 +258,11 @@
       }
       if (ev.altKey) return; // Alt is reserved for wheel brush adjustments.
       if (ev.key === 'Delete' || ev.key === 'Backspace') { self.deleteSelected(); ev.preventDefault(); return; }
+      // With the force tool active, 1-9 choose how hard the next push will be.
+      // The number keys stay free for every other tool and for text fields.
+      if (forceDigit) {
+        self.setForceMultiplier(Number(ev.key)); ev.preventDefault(); return;
+      }
       const tools = ['select','move','force','drop','heat','cold'];
       for (let i = 0; i < tools.length; i++) {
         if (self.matchesKey(ev, tools[i])) { self.setTool(tools[i]); return; }
@@ -274,25 +292,38 @@
   };
 
   // Force arrow: magnitude comes from screen-drag distance so it feels the
-  // same at every zoom level; direction comes from world-space displacement.
+  // same at every zoom level; direction comes from the live target centroid to
+  // the cursor. Recomputing the centroid each move keeps the arrow attached to
+  // the atoms being pushed instead of drifting away while the scene runs.
   ToolManager.prototype.updateForcePreview = function (sx, sy) {
     const d = this.drag;
     if (!d || d.mode !== 'force') return;
+    const self = this;
+    d.targets = d.targets.filter(function (p) { return self.world.particles.indexOf(p) >= 0; });
+    if (!d.targets.length) { this.drag = null; this.state.forcePreview = null; return; }
+    let ox = 0, oy = 0;
+    d.targets.forEach(function (q) { ox += q.x; oy += q.y; });
+    ox /= d.targets.length; oy /= d.targets.length;
+    const o = this.camera.toScreen(ox, oy, this.state.vp);
     const cur = this.camera.toWorld(sx, sy, this.state.vp);
-    const dx = cur.x - d.ox, dy = cur.y - d.oy;
-    const pxDist = Math.hypot(sx - this.state.forceOriginX, sy - this.state.forceOriginY);
-    const strength = (this.state.settings && this.state.settings.forceStrength) || 1;
-    const newtons = clamp(Math.round(pxDist * 1.5 * strength), 0, 600);
-    d.dx = dx; d.dy = dy; d.n = newtons;
-    let mass = 0;
-    d.targets.forEach(function (q) { mass += q.mass; });
-    mass = Math.max(0.5, mass / d.targets.length);
-    const o = this.camera.toScreen(d.ox, d.oy, this.state.vp);
+    const pxDist = Math.hypot(sx - o.x, sy - o.y);
+    const st = this.state.settings || {};
+    const strength = clamp(st.forceStrength == null ? 1 : st.forceStrength, 0.1, 5);
+    const mult = clamp(Math.round(st.forceMultiplier || 1), 1, 9);
+    const newtons = clamp(Math.round(pxDist * 1.5 * strength * mult), 0, 600 * mult);
+    d.ox = ox; d.oy = oy;
+    d.dx = cur.x - ox; d.dy = cur.y - oy;
+    d.n = newtons; d.multiplier = mult;
     this.state.forceOriginX = o.x; this.state.forceOriginY = o.y;
+    // Show the largest real Δv for a group: each atom receives the same impulse
+    // but lighter atoms genuinely move faster than the average.
+    let dv = 0;
+    d.targets.forEach(function (q) {
+      dv = Math.max(dv, newtons * Engine.FORCE_GAIN / Math.max(0.5, q.mass));
+    });
     this.state.forcePreview = {
       ox: o.x, oy: o.y, tx: sx, ty: sy,
-      newtons: newtons, dv: newtons * Engine.FORCE_GAIN / mass,
-      count: d.targets.length
+      newtons: newtons, dv: dv, count: d.targets.length, multiplier: mult
     };
   };
 
@@ -301,7 +332,8 @@
     if (!d || d.mode !== 'force' || !d.n) return;
     const pushed = this.world.applyForce(d.targets, d.dx, d.dy, d.n);
     if (this.hooks.onToast) {
-      this.hooks.onToast('force: ' + d.n + ' N → ' + pushed + ' atom' + (pushed === 1 ? '' : 's'));
+      this.hooks.onToast('force: ' + d.n + ' N ×' + (d.multiplier || 1) + ' → ' + pushed +
+        ' atom' + (pushed === 1 ? '' : 's'));
     }
     if (this.hooks.onSelection) this.hooks.onSelection();
   };

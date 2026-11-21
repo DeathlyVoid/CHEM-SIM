@@ -11,9 +11,14 @@
     this.toastTimer = null;
     this.history = []; this.histIdx = 0;
     this.lastInspectorSig = '';
+    this.saves = {};
+    this.autoElapsed = 0;
+    this.autoSig = '';
+    this.restoring = false;
     this.loadSettings();
     this.loadDiscoveries();
     this.loadQuest();
+    this.loadSaves();
     this.buildPeriodicTable();
     this.buildInspector();
     this.bind();
@@ -24,6 +29,8 @@
     this.updateReactionCounts();
     this.selectElement(26); // start on iron
     this.updateSpawnUI();
+    this.updateAutosaveStatus();
+    this.autoSig = this.sceneSignature();
   }
 
   /* ---------------- daily quest ---------------- */
@@ -75,9 +82,36 @@
     return E.formatTemp(k, (this.state.settings && this.state.settings.units) || 'K');
   };
 
+  // Compact thermodynamic readout for a whole compound. Measured values get no
+  // prefix; estimated values are marked so a guess never masquerades as data.
+  UI.prototype.compoundThermoTitle = function (formula) {
+    if (!E.compoundThermo || !formula) return '';
+    const t = E.compoundThermo(formula);
+    const mark = t.measured ? '' : '~';
+    const h = t.enthalpy == null ? '?' :
+      (t.enthalpy > 0 ? '+' : '') + t.enthalpy.toFixed(1) + ' kJ/mol';
+    const s = t.entropy == null ? '?' : t.entropy.toFixed(1) + ' J/mol/K';
+    const d = t.decompositionTemp == null ? 'none known' :
+      Math.round(t.decompositionTemp) + ' K';
+    return 'Hf ' + mark + h + ' · S ' + mark + s + ' · decomp ' + d +
+           ' · 293 K ' + t.state;
+  };
+
+  UI.prototype.compoundThermoLine = function (formula) {
+    if (!E.compoundThermo || !formula) return '';
+    const t = E.compoundThermo(formula);
+    const mark = t.measured ? '' : '~';
+    const h = t.enthalpy == null ? '?' :
+      (t.enthalpy > 0 ? '+' : '') + t.enthalpy.toFixed(1) + ' kJ/mol';
+    const s = t.entropy == null ? '?' : t.entropy.toFixed(1) + ' J/mol·K';
+    const d = t.decompositionTemp == null ? '?' : Math.round(t.decompositionTemp) + ' K';
+    return '<span class="dim">Hf <b>' + mark + h + '</b> · S <b>' + mark + s +
+           '</b> · decomp <b>' + d + '</b> · 293 K ' + t.state + '</span>';
+  };
+
   UI.DEFAULT_SETTINGS = {
     theme: 'green', units: 'K', ripples: true, grid: true, glow: true, forceStrength: 1,
-    thirdBody: true, autoPause: false, confirmClear: true, maxAtoms: 3500,
+    forceMultiplier: 1, thirdBody: true, autoPause: false, confirmClear: true, maxAtoms: 3500,
     timeScale: 1, medium: 'air', mediumTemp: 293,
     keys: { select:'v', move:'m', force:'f', drop:'d', heat:'h', cold:'c',
             track:'t', zoomIn:'+', zoomOut:'-', pan:'Space' }
@@ -96,6 +130,9 @@
   };
 
   UI.TIME_PRESETS = [1, 60, 3600, 86400, 31536000];
+  UI.SCENE_KEY = 'chemsim-scene';
+  UI.SAVES_KEY = 'chemsim-saves';
+  UI.SAVE_VERSION = 1;
   UI.ATOM_CAP_MIN = window.ChemEngine.MIN_ATOM_CAP;
   UI.ATOM_CAP_MAX = window.ChemEngine.MAX_ATOM_CAP;
 
@@ -120,6 +157,7 @@
       return Number.isFinite(n) ? n : fallback;
     };
     saved.forceStrength = clamp(num(saved.forceStrength, 1), 0.1, 5);
+    saved.forceMultiplier = Math.round(clamp(num(saved.forceMultiplier, 1), 1, 9));
     saved.maxAtoms = Math.round(clamp(num(saved.maxAtoms, defaults.maxAtoms),
       UI.ATOM_CAP_MIN, UI.ATOM_CAP_MAX));
     saved.timeScale = UI.TIME_PRESETS.indexOf(num(saved.timeScale, 1)) >= 0
@@ -164,6 +202,7 @@
     this.world.thirdBody = s.thirdBody !== false;
     $('set-force').value = Math.round(s.forceStrength * 100);
     $('set-force-val').textContent = s.forceStrength.toFixed(1) + '×';
+    if ($('force-mult-val')) $('force-mult-val').textContent = '×' + (s.forceMultiplier || 1);
     this.syncMediumUI();
     if ($('time-scale')) $('time-scale').value = String(this.state.timeScale);
     const self = this;
@@ -344,7 +383,9 @@
       const selected = this.state.spawn.formula === f ? ' selected' : '';
       const known = d ? ' · found ' + d.count + '×' : ' · catalogue';
       const label = E.COMPOUND_CATALOGUE[f];
-      return '<div class="comp-card' + fresh + selected + '" data-formula="' + f + '" title="' + label + known + '">' +
+      const thermo = this.compoundThermoTitle(f);
+      return '<div class="comp-card' + fresh + selected + '" data-formula="' + f +
+             '" title="' + label + known + (thermo ? ' · ' + thermo : '') + '">' +
              '<b>' + this.formulaSub(f) + '</b><span>' + label + '</span><small>' +
              (d ? '×' + d.count : 'new') + '</small></div>';
     }.bind(this)).join('');
@@ -505,6 +546,18 @@
     const parts = E.parseCatalogueFormula(formula) || [];
     const desc = E.describeMolecule(parts);
     if (!desc) return;
+    const th = E.compoundThermo && E.compoundThermo(formula);
+    const mark = th && th.measured ? '' : '~';
+    const thermoRows = th && th.enthalpy != null
+      ? '<tr><td>formation enthalpy</td><td>' + mark +
+        (th.enthalpy > 0 ? '+' : '') + th.enthalpy.toFixed(1) + ' kJ/mol</td></tr>' +
+        '<tr><td>entropy @293 K</td><td>' + mark +
+        (th.entropy == null ? '?' : th.entropy.toFixed(1) + ' J/mol·K') + '</td></tr>' +
+        '<tr><td>decomposition limit</td><td>' +
+        (th.decompositionTemp == null ? 'none known' :
+         Math.round(th.decompositionTemp) + ' K') + '</td></tr>' +
+        '<tr><td>state @293 K</td><td>' + (th.state || 'unknown') + '</td></tr>'
+      : '';
     $('el-z').textContent = 'CPD';
     const symbols = desc.zs.map(function (z) {
       const e = E.byZ.get(z);
@@ -520,6 +573,7 @@
       '<tr><td>bond type</td><td>' + desc.type + '</td></tr>' +
       '<tr><td>phase @ spawn temp</td><td>' + E.moleculePhase(desc, this.state.spawn.temp) + '</td></tr>' +
       '<tr><td>spawn temperature</td><td>' + this.temp(this.state.spawn.temp) + '</td></tr>' +
+      thermoRows +
       '</table>';
     $('element-detail').innerHTML = html;
     if ($('element-detail-big')) $('element-detail-big').innerHTML = html;
@@ -645,6 +699,12 @@
       if (made && made.length && self.state.spawn.formula) self.completeQuest();
     };
     this.tools.hooks.onToast = function (m) { self.toast(m); };
+    this.tools.hooks.onForceMultiplier = function (n) {
+      const badge = $('force-mult-val');
+      if (badge) badge.textContent = '×' + n;
+      self.saveSettings();
+      self.toast('force multiplier: ×' + n + ' · drag farther or release for a bigger push');
+    };
     this.tools.hooks.onHover = function (x, y) { self.showHover(x, y); };
     this.tools.hooks.onBrushChange = function () { self.syncBrush(); };
     this.tools.hooks.onTrack = function (p) {
@@ -751,7 +811,7 @@
     });
     window.addEventListener('keydown', function (ev) {
       if (ev.key !== 'Escape') return;
-      ['clear-overlay','help-overlay','settings-overlay','table-overlay'].forEach(function (id) {
+      ['clear-overlay','help-overlay','settings-overlay','table-overlay','saves-overlay'].forEach(function (id) {
         const o = $(id);
         if (o) o.classList.add('hidden');
       });
@@ -857,6 +917,32 @@
     $('btn-pause').addEventListener('click', function () { self.togglePause(); });
     $('btn-save').addEventListener('click', function () { self.saveWorld(); });
     $('btn-load').addEventListener('click', function () { self.loadWorld(); });
+    $('btn-saves').addEventListener('click', function () { self.openSaves(); });
+    $('btn-close-saves').addEventListener('click', function () { self.closeSaves(); });
+    $('btn-saves-cancel').addEventListener('click', function () { self.closeSaves(); });
+    $('btn-slot-save').addEventListener('click', function () {
+      self.saveSlot(($('save-slot-name') || {}).value);
+    });
+    $('btn-slot-load').addEventListener('click', function () {
+      self.loadSlot(($('save-slot-name') || {}).value);
+    });
+    $('btn-slot-export').addEventListener('click', function () {
+      self.exportSave(($('save-slot-name') || {}).value);
+    });
+    $('btn-saves-export').addEventListener('click', function () { self.exportSave(null); });
+    $('btn-saves-import').addEventListener('click', function () {
+      if ($('import-save-file')) $('import-save-file').click();
+    });
+    if ($('import-save-file')) {
+      $('import-save-file').addEventListener('change', function () {
+        self.importSaveFile(this.files && this.files[0]);
+        this.value = '';
+      });
+    }
+    $('saves-overlay').addEventListener('click', function (ev) {
+      if (ev.target === $('saves-overlay')) self.closeSaves();
+    });
+    window.addEventListener('pagehide', function () { self.autosaveWorld(true); });
     $('btn-clear').addEventListener('click', function () { self.requestClear(); });
     $('btn-close-clear').addEventListener('click', function () { self.closeClearDialog(); });
     $('btn-clear-cancel').addEventListener('click', function () { self.closeClearDialog(); });
@@ -944,7 +1030,9 @@
       tip.innerHTML = heading + '<br>' +
         '<span class="dim">' + (bulk ? '' : parts + ' · ') + mol.length + ' atoms · ' +
         kind + ' · ' + ph + ' · <b>' + this.temp(temp) + '</b></span><br>' +
-        '<span class="dim">net charge <b>' + qLabel + '</b> · state ' + stabLabel + '</span>';
+        '<span class="dim">net charge <b>' + qLabel + '</b> · state ' + stabLabel + '</span>' +
+        (!bulk && desc.formula && E.COMPOUND_CATALOGUE[desc.formula]
+          ? '<br>' + this.compoundThermoLine(desc.formula) : '');
     } else {
       tip.innerHTML = '<b style="color:' + e.color + '">' + e.symbol + '</b> ' + e.name +
         ' · Z' + e.z + ' · ' + p.phase + ' · <b>' + this.temp(p.temp) + '</b><br>' +
@@ -999,33 +1087,371 @@
     this.toast('clear confirmation off · turn it back on in settings');
   };
 
+  /* ---------------- save slots / autosave ---------------- */
+  UI.prototype.loadSaves = function () {
+    let data = null;
+    try { data = JSON.parse(localStorage.getItem(UI.SAVES_KEY) || 'null'); } catch (err) { data = null; }
+    this.saves = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    Object.keys(this.saves).forEach(function (name) {
+      if (!this.saves[name] || typeof this.saves[name] !== 'object') delete this.saves[name];
+    }, this);
+  };
+
+  UI.prototype.saveSaves = function () {
+    try { localStorage.setItem(UI.SAVES_KEY, JSON.stringify(this.saves)); } catch (err) { /* storage may be disabled */ }
+  };
+
+  UI.prototype.sceneSignature = function () {
+    return this.world.particles.length + '|' + this.world.reactionCount + '|' + this.world.cap +
+      '|' + this.state.mediumType + '|' + Math.round(this.state.mediumTemp) +
+      '|' + Math.floor(this.state.elapsed);
+  };
+
+  UI.prototype.makeSnapshot = function (name) {
+    const snap = this.world.serialize();
+    return {
+      version: UI.SAVE_VERSION,
+      name: name || 'slot',
+      savedAt: new Date().toISOString(),
+      elapsed: this.state.elapsed,
+      medium: snap.medium,
+      mediumTemp: snap.mediumTemp,
+      data: snap.data,
+      camera: { x: this.camera.x, y: this.camera.y, zoom: this.camera.zoom },
+      spawn: {
+        z: this.state.spawn.z, formula: this.state.spawn.formula,
+        state: this.state.spawn.state, temp: this.state.spawn.temp,
+        count: this.state.spawn.count, arrange: this.state.spawn.arrange
+      },
+      settings: {
+        timeScale: this.state.timeScale,
+        forceStrength: this.state.settings.forceStrength,
+        forceMultiplier: this.state.settings.forceMultiplier,
+        maxAtoms: this.state.settings.maxAtoms
+      },
+      discoveries: this.discovered
+    };
+  };
+
+  // Saves and imported files are untrusted input. Keep only values the engine
+  // can safely use, and drop broken bonds instead of letting restore() throw.
+  UI.prototype.sanitizeSnapshot = function (raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const src = raw.data ? raw : { data: raw };
+    if (!src.data || !Array.isArray(src.data.atoms)) return null;
+    const finite = function (v, fallback) {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const atoms = [];
+    src.data.atoms.forEach(function (a) {
+      if (!a || !Number.isInteger(a.z) || a.z < 1 || a.z > 118) return;
+      const x = finite(a.x, 0), y = finite(a.y, 0);
+      if (Math.abs(x) > 1e6 || Math.abs(y) > 1e6) return;
+      atoms.push({
+        z: a.z, x: x, y: y,
+        vx: finite(a.vx, 0), vy: finite(a.vy, 0),
+        temp: clamp(finite(a.temp, 293), 1, 8000),
+        phase: a.phase, charge: finite(a.charge, 0),
+        radius: finite(a.radius, 0), valence: finite(a.valence, a.valence),
+        unstable: !!a.unstable, stability: a.stability || 'stable',
+        surface: a.surface == null ? true : !!a.surface,
+        passivated: !!a.passivated, shielded: !!a.shielded
+      });
+    });
+    const bonds = [];
+    (src.data.bonds || []).forEach(function (b) {
+      if (!b) return;
+      const a = b.a, c = b.b;
+      if (!Number.isInteger(a) || !Number.isInteger(c) || a < 0 || c < 0 ||
+          a >= atoms.length || c >= atoms.length || a === c) return;
+      const bond = {
+        a: a, b: c, type: b.type || 'covalent', order: b.order || 1,
+        energy: finite(b.energy, 0) || undefined,
+        special: b.special || null,
+        grace: finite(b.grace, window.ChemEngine.BOND_GRACE)
+      };
+      if (b.transfer && Number.isInteger(b.transfer.donorIndex) &&
+          b.transfer.donorIndex >= 0 && b.transfer.donorIndex < atoms.length) {
+        bond.transfer = { donorIndex: b.transfer.donorIndex, amount: finite(b.transfer.amount, 0) };
+      }
+      bonds.push(bond);
+    });
+    const cam = src.camera || {};
+    const sp = src.spawn || {};
+    const set = src.settings || {};
+    return {
+      version: UI.SAVE_VERSION,
+      name: String(src.name || 'save').slice(0, 40),
+      savedAt: src.savedAt || new Date().toISOString(),
+      elapsed: Math.max(0, finite(src.elapsed, 0)),
+      medium: window.ChemEngine.MEDIUM_TYPES[src.medium] ? src.medium : 'air',
+      mediumTemp: clamp(finite(src.mediumTemp, 293), 1, 6000),
+      data: { atoms: atoms, bonds: bonds },
+      camera: {
+        x: finite(cam.x, 0), y: finite(cam.y, 0),
+        zoom: clamp(finite(cam.zoom, 1.1), this.camera.min, this.camera.max)
+      },
+      spawn: sp,
+      settings: set,
+      discoveries: src.discoveries && typeof src.discoveries === 'object' ? src.discoveries : null
+    };
+  };
+
+  UI.prototype.applySnapshot = function (snap) {
+    const self = this;
+    this.restoring = true;
+    try {
+      const made = this.world.restore(snap.data);
+      this.state.mediumType = snap.medium;
+      this.state.mediumTemp = snap.mediumTemp;
+      this.world.setMedium(snap.medium);
+      this.world.setMediumTemp(snap.mediumTemp);
+      this.camera.x = snap.camera.x; this.camera.y = snap.camera.y;
+      this.camera.zoom = snap.camera.zoom;
+      this.state.elapsed = snap.elapsed;
+
+      const sp = snap.spawn || {};
+      if (sp.formula && E.COMPOUND_CATALOGUE[sp.formula]) this.state.spawn.formula = sp.formula;
+      else if (Number.isInteger(sp.z) && sp.z >= 1 && sp.z <= E.list.length) {
+        this.state.spawn.formula = null; this.state.spawn.z = sp.z;
+      }
+      if (sp.state) this.state.spawn.state = sp.state;
+      const count = Number(sp.count);
+      if (Number.isFinite(count)) this.state.spawn.count = Math.round(clamp(count, 1, 2000));
+      const temp = Number(sp.temp);
+      if (Number.isFinite(temp)) this.state.spawn.temp = clamp(temp, 1, 8000);
+      if (sp.arrange) this.state.spawn.arrange = sp.arrange;
+
+      const set = snap.settings || {};
+      if (UI.TIME_PRESETS.indexOf(Number(set.timeScale)) >= 0) this.state.timeScale = Number(set.timeScale);
+      const strength = Number(set.forceStrength);
+      if (Number.isFinite(strength)) this.state.settings.forceStrength = clamp(strength, 0.1, 5);
+      const mult = Number(set.forceMultiplier);
+      if (Number.isFinite(mult)) this.state.settings.forceMultiplier = Math.round(clamp(mult, 1, 9));
+      const cap = Number(set.maxAtoms);
+      if (Number.isFinite(cap)) {
+        const next = Math.round(clamp(cap, UI.ATOM_CAP_MIN, UI.ATOM_CAP_MAX));
+        this.state.settings.maxAtoms = next;
+        if (this.world.cap !== next) this.world.setCap(next);
+      }
+      if (snap.discoveries) {
+        Object.keys(snap.discoveries).forEach(function (f) {
+          const d = snap.discoveries[f];
+          if (!E.COMPOUND_CATALOGUE[f] || !d || typeof d !== 'object') return;
+          const prev = self.discovered[f];
+          self.discovered[f] = {
+            name: E.COMPOUND_CATALOGUE[f],
+            count: Math.max(prev ? prev.count || 0 : 0, Number(d.count) || 0, 1),
+            at: Math.max(prev ? prev.at || 0 : 0, Number(d.at) || 0)
+          };
+        });
+        this.saveDiscoveries();
+      }
+      this.applySettings();
+      this.saveSettings();
+      this.syncBrush();
+      this.updateSpawnUI();
+      this.resetWorldUI();
+      this.autoSig = this.sceneSignature();
+      this.autoElapsed = 0;
+      const skipped = (snap.data.atoms || []).length - made.length;
+      return { made: made, skipped: skipped };
+    } finally {
+      this.restoring = false;
+    }
+  };
+
   UI.prototype.saveWorld = function () {
     try {
-      const data = this.world.serialize();
-      localStorage.setItem('chemsim-scene', JSON.stringify(data));
-      this.toast('saved ' + data.data.atoms.length + ' atoms · ' + data.data.bonds.length + ' bonds');
+      const snap = this.sanitizeSnapshot(this.makeSnapshot('autosave'));
+      localStorage.setItem(UI.SCENE_KEY, JSON.stringify(snap));
+      this.autoSig = this.sceneSignature(); this.autoElapsed = 0;
+      this.updateAutosaveStatus();
+      this.toast('saved ' + snap.data.atoms.length + ' atoms · ' + snap.data.bonds.length + ' bonds');
     } catch (err) { this.toast('save failed: ' + err.message); }
   };
 
   UI.prototype.loadWorld = function () {
     try {
-      const raw = localStorage.getItem('chemsim-scene');
+      const raw = localStorage.getItem(UI.SCENE_KEY);
       if (!raw) { this.toast('no saved scene'); return; }
-      const data = JSON.parse(raw);
-      const scene = data.data || data;
-      const made = this.world.restore(scene);
-      if (data.medium) this.setMedium(data.medium);
-      if (data.mediumTemp) this.setMediumTemp(data.mediumTemp);
-      this.resetWorldUI();
-      const skipped = (scene.atoms || []).length - made.length;
-      this.toast('loaded ' + made.length + ' atoms' +
-        (skipped > 0 ? ' · ' + skipped + ' skipped by atom limit' : ''));
+      const snap = this.sanitizeSnapshot(JSON.parse(raw));
+      if (!snap) { this.toast('saved scene is unreadable'); return; }
+      const result = this.applySnapshot(snap);
+      this.toast('loaded ' + result.made.length + ' atoms' +
+        (result.skipped > 0 ? ' · ' + result.skipped + ' skipped by atom limit' : ''));
     } catch (err) { this.toast('load failed: ' + err.message); }
+  };
+
+  UI.prototype.autosaveWorld = function (force) {
+    if (this.restoring) return;
+    try {
+      const snap = this.sanitizeSnapshot(this.makeSnapshot('autosave'));
+      localStorage.setItem(UI.SCENE_KEY, JSON.stringify(snap));
+      this.autoSig = this.sceneSignature(); this.autoElapsed = 0;
+      this.updateAutosaveStatus();
+      if (force) return true;
+    } catch (err) { /* storage may be full or disabled; manual save reports it */ }
+    return false;
+  };
+
+  UI.prototype.autoTick = function (dt) {
+    this.autoElapsed += dt;
+    const changed = this.sceneSignature() !== this.autoSig;
+    if ((changed && this.autoElapsed >= 2) || this.autoElapsed >= 20) this.autosaveWorld(false);
+  };
+
+  UI.prototype.uniqueSaveName = function (base) {
+    const clean = String(base || 'slot').trim().slice(0, 40) || 'slot';
+    if (!this.saves[clean]) return clean;
+    let n = 2;
+    while (this.saves[clean + ' ' + n]) n++;
+    return clean + ' ' + n;
+  };
+
+  UI.prototype.saveSlot = function (name) {
+    try {
+      const slot = String(name || '').trim().slice(0, 40) || 'slot';
+      const snap = this.sanitizeSnapshot(this.makeSnapshot(slot));
+      this.saves[slot] = snap;
+      this.saveSaves();
+      this.renderSaves();
+      this.toast('saved slot "' + slot + '" · ' + snap.data.atoms.length + ' atoms');
+    } catch (err) { this.toast('save failed: ' + err.message); }
+  };
+
+  UI.prototype.loadSlot = function (name) {
+    const snap = this.sanitizeSnapshot(this.saves[name]);
+    if (!snap) { this.toast('slot is unreadable'); return; }
+    const result = this.applySnapshot(snap);
+    this.closeSaves();
+    this.toast('loaded slot "' + name + '" · ' + result.made.length + ' atoms' +
+      (result.skipped > 0 ? ' · ' + result.skipped + ' skipped by atom limit' : ''));
+  };
+
+  UI.prototype.deleteSlot = function (name) {
+    if (!this.saves[name]) return;
+    delete this.saves[name];
+    this.saveSaves();
+    this.renderSaves();
+    this.toast('deleted slot "' + name + '"');
+  };
+
+  UI.prototype.openSaves = function () {
+    const overlay = $('saves-overlay');
+    if (!overlay) return;
+    this.renderSaves();
+    overlay.classList.remove('hidden');
+    const input = $('save-slot-name');
+    if (input) { input.value = ''; input.focus(); }
+  };
+
+  UI.prototype.closeSaves = function () {
+    const overlay = $('saves-overlay');
+    if (overlay) overlay.classList.add('hidden');
+  };
+
+  UI.prototype.renderSaves = function () {
+    const host = $('saves-list');
+    if (!host) return;
+    host.innerHTML = '';
+    this.updateAutosaveStatus();
+    const names = Object.keys(this.saves).sort(function (a, b) {
+      return new Date(this.saves[b].savedAt || 0) - new Date(this.saves[a].savedAt || 0);
+    }.bind(this));
+    if (!names.length) {
+      const empty = document.createElement('div');
+      empty.className = 'dim';
+      empty.textContent = 'No named slots yet. Type a name and press “save slot”.';
+      host.appendChild(empty);
+      return;
+    }
+    const self = this;
+    names.forEach(function (name) {
+      const snap = self.saves[name];
+      const row = document.createElement('div');
+      row.className = 'save-row';
+      const info = document.createElement('div');
+      info.className = 'save-info';
+      const title = document.createElement('b');
+      title.textContent = name;
+      const meta = document.createElement('small');
+      const atoms = snap.data && snap.data.atoms ? snap.data.atoms.length : 0;
+      const when = new Date(snap.savedAt || 0);
+      meta.textContent = atoms + ' atoms · ' + (isNaN(when.getTime()) ? 'unknown date' : when.toLocaleString());
+      info.appendChild(title); info.appendChild(document.createElement('br')); info.appendChild(meta);
+      const actions = document.createElement('div');
+      actions.className = 'save-actions';
+      const addButton = function (label, cls, fn) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn small ' + cls; b.textContent = label;
+        b.addEventListener('click', fn);
+        actions.appendChild(b);
+      };
+      addButton('load', '', function () { self.loadSlot(name); });
+      addButton('file', '', function () { self.exportSave(name); });
+      addButton('del', 'danger', function () { self.deleteSlot(name); });
+      row.appendChild(info); row.appendChild(actions);
+      host.appendChild(row);
+    });
+  };
+
+  UI.prototype.updateAutosaveStatus = function () {
+    const el = $('autosave-status');
+    if (!el) return;
+    try {
+      const raw = localStorage.getItem(UI.SCENE_KEY);
+      if (!raw) { el.textContent = 'no autosave yet'; return; }
+      const snap = JSON.parse(raw);
+      const n = snap.data && snap.data.atoms ? snap.data.atoms.length : 0;
+      const when = new Date(snap.savedAt || 0);
+      el.textContent = n + ' atoms · ' + (isNaN(when.getTime()) ? 'unknown date' : when.toLocaleString());
+    } catch (err) { el.textContent = 'autosave unreadable'; }
+  };
+
+  UI.prototype.exportSave = function (name) {
+    try {
+      const src = name ? this.saves[name] : this.makeSnapshot('autosave');
+      const snap = this.sanitizeSnapshot(src);
+      if (!snap) { this.toast('nothing to export'); return; }
+      const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const slug = String(snap.name || 'save').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'save';
+      a.href = url; a.download = 'chemsim-' + slug + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      this.toast('exported "' + snap.name + '"');
+    } catch (err) { this.toast('export failed: ' + err.message); }
+  };
+
+  UI.prototype.importSaveFile = function (file) {
+    if (!file) return;
+    const self = this;
+    const read = file.text ? file.text() : new Promise(function (resolve, reject) {
+      const r = new FileReader();
+      r.onload = function () { resolve(r.result); };
+      r.onerror = function () { reject(r.error || new Error('read failed')); };
+      r.readAsText(file);
+    });
+    read.then(function (text) {
+      const snap = self.sanitizeSnapshot(JSON.parse(text));
+      if (!snap) { self.toast('that file is not a CHEM//SIM save'); return; }
+      const base = snap.name !== 'save' ? snap.name : file.name.replace(/\.[^.]+$/, '');
+      const name = self.uniqueSaveName(base);
+      snap.name = name;
+      self.saves[name] = snap;
+      self.saveSaves();
+      self.renderSaves();
+      self.toast('imported slot "' + name + '" · ' + snap.data.atoms.length + ' atoms');
+    }).catch(function (err) { self.toast('import failed: ' + err.message); });
   };
 
   UI.prototype.clearWorld = function () {
     this.world.clear();
     this.resetWorldUI();
+    this.autosaveWorld(false);
     this.toast('world cleared');
   };
 

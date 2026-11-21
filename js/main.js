@@ -18,6 +18,7 @@
     mediumType: 'air', mediumTemp: 293,
     hovered: null, hoverGroup: null, hoverCompound: null,
     settings: { theme: 'green', units: 'K', ripples: true, grid: true, glow: true, forceStrength: 1,
+                forceMultiplier: 1,
                 thirdBody: true, autoPause: false, timeScale: 1,
                 keys: { select:'v', move:'m', force:'f', drop:'d', heat:'h', cold:'c',
                         track:'t', zoomIn:'+', zoomOut:'-', pan:'Space' } },
@@ -80,6 +81,7 @@
     renderer.render();
     renderer.updateScaleBar(document.getElementById('scalebar-line'), document.getElementById('scalebar-label'));
     ui.refreshHover(); // live temperature / charge / stability while hovering
+    ui.autoTick(rawDt); // debounced scene autosave without touching physics time
 
     uiAcc += dt;
     if (uiAcc > 0.25) {
