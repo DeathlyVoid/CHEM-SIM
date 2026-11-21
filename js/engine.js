@@ -227,6 +227,8 @@
   const GENERIC_TEMPLATES = new Map();
   const SINGLE_DESCRIPTIONS = new Map();
   const PRODUCT_STABILITY_CACHE = new Map();
+  const PRODUCT_BUILD_CACHE = new Map();
+  let PRODUCT_TEST_WORLD = null;
 
   // Numeric spatial-hash key. String keys ("x,y") are rebuilt tens of
   // thousands of times per frame in dense scenes; integer keys are not.
@@ -378,6 +380,11 @@
   function Particle(z, x, y, temp) {
     const e = E.byZ.get(z) || E.byZ.get(1);
     this.id = NEXT_ID++;
+    // A reaction scan can still hold a reference to an atom removed earlier in
+    // the same frame. Particles start outside a world; add() marks them live
+    // and remove() marks them stale so applyReaction can reject both cases
+    // instead of "consuming" one atom twice and spawning replacements.
+    this.removed = true;
     this.z = e.z;
     this.x = x; this.y = y;
     this.vx = 0; this.vy = 0;
@@ -558,8 +565,10 @@
     };
   };
 
-  World.prototype.add = function (p) { this.particles.push(p); return p; };
+  World.prototype.add = function (p) { p.removed = false; this.particles.push(p); return p; };
   World.prototype.remove = function (p) {
+    if (!p || p.removed) return;
+    p.removed = true;
     // Deleting the oxide film must uncover the metal underneath. Do this when
     // the oxide is actually removed, not on every surface pass, so a freshly
     // placed product does not make the shield flicker off.
@@ -856,7 +865,7 @@
     delete a.bondMeta[b.id]; delete b.bondMeta[a.id];
   };
   World.prototype.clear = function () {
-    this.particles.forEach(function (p) { p.bonds.length = 0; });
+    this.particles.forEach(function (p) { p.bonds.length = 0; p.removed = true; });
     this.particles.length = 0;
     this.events.length = 0;
     // A cleared canvas is a clean experiment: old reaction totals and the
@@ -2167,17 +2176,57 @@
     return true;
   };
 
+  // A balanced recipe is still unsafe if its product cannot actually be built:
+  // formBond() rejects noble/inert elements and impossible valences, and the
+  // atom cap can refuse a product. Test once per formula in a detached world so
+  // a heated reaction never consumes atoms it cannot give back.
+  World.prototype.productBuildable = function (formula) {
+    if (PRODUCT_BUILD_CACHE.has(formula)) return PRODUCT_BUILD_CACHE.get(formula);
+    const canonical = E.canonicalFormulaFor ? E.canonicalFormulaFor(formula) : formula;
+    const parts = E.parseCatalogueFormula ? E.parseCatalogueFormula(canonical) : null;
+    let ok = false;
+    if (parts && parts.length) {
+      let test = PRODUCT_TEST_WORLD;
+      if (!test) test = PRODUCT_TEST_WORLD = new World();
+      test.clear();
+      const made = test.spawnMolecule(canonical, {
+        count: 1, x: 0, y: 0, temp: 293, arrange: 'single',
+        noThermo: true, grace: 0.35, skipPhaseUpdate: true
+      });
+      ok = made.length === parts.length && test.validateGroup(made);
+      made.slice().forEach(function (p) { test.remove(p); });
+    }
+    PRODUCT_BUILD_CACHE.set(formula, ok);
+    return ok;
+  };
+
   // Consume the reactants and build the balanced products as real, bonded
   // groups. Reaction enthalpy (a real energy source) warms the products and a
   // share spreads to neighbours so hot, exothermic reactions can propagate.
   World.prototype.applyReaction = function (rule, participants, mx, my, Te) {
-    if (!this.reactionBalanced(rule, participants)) return null;
-    // Never consume reactants for a product formula we cannot build. All recipes
-    // are curated, but a corrupt save or future typo must not erase atoms.
-    for (let i = 0; i < rule.products.length; i++) {
-      const parts = E.parseCatalogueFormula(rule.products[i].f);
-      if (!parts || !parts.length) return null;
+    // Every reactant must still be a distinct, live atom. A stale grid entry or
+    // duplicate participant would otherwise be counted twice, removed once and
+    // leave an extra spawned atom behind when the heat tool triggers a reaction.
+    const seen = new Set();
+    for (let i = 0; i < participants.length; i++) {
+      const r = participants[i];
+      if (!r || r.removed || seen.has(r.id)) return null;
+      seen.add(r.id);
     }
+    if (!this.reactionBalanced(rule, participants)) return null;
+    // Never consume reactants for a product formula we cannot build, and never
+    // spend atoms the current cap cannot return. A corrupt save, an inert metal
+    // or a future typo must not erase matter when atoms are heated.
+    let expectedAtoms = 0;
+    for (let i = 0; i < rule.products.length; i++) {
+      const spec = rule.products[i];
+      const canonical = E.canonicalFormulaFor ? E.canonicalFormulaFor(spec.f) : spec.f;
+      const parts = E.parseCatalogueFormula(canonical);
+      if (!parts || !parts.length || !this.productBuildable(spec.f)) return null;
+      expectedAtoms += parts.length * spec.n;
+    }
+    const room = this.cap - (this.particles.length - participants.length);
+    if (expectedAtoms > room) return null;
     let mvx = 0, mvy = 0, mt = 0;
     participants.forEach(function (r) {
       mvx += r.vx * r.mass; mvy += r.vy * r.mass; mt += r.mass;
