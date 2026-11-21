@@ -1,0 +1,389 @@
+CHEM//SIM — 2D CHEMISTRY SANDBOX
+=================================
+
+HOW TO OPEN
+-----------
+Double-click the file called "index.html".
+That's it. It opens in your web browser. Nothing to install, nothing to type.
+
+(There is also a "server.js" file, but you do NOT need it. It is only there
+for developers who prefer running a local web server.)
+
+
+THE 60-SECOND TOUR
+------------------
+1. The periodic table is the big panel on the right — this is the heart of the
+   game. Click an element, e.g. O (oxygen). Click "expand" for a huge table
+   with every element's full name. You can also drag the divider on the left
+   edge of that panel to make it wider.
+2. Under "SPAWN", choose a state (solid / liquid / gas) and a temperature.
+3. Click the green "+ spawn at center" button.
+4. On the left, click the "Heat ray" tool (or press H), then drag your mouse
+   over the atoms. Watch them melt, then turn into a gas.
+5. Press C for the cold ray and drag over them to freeze them again.
+6. Scroll the mouse wheel: zoom IN to see individual atoms and electrons,
+   zoom OUT to see many atoms as blobs. The ZOOM buttons jump to presets.
+
+
+THE TOOLS (left side)
+---------------------
+  Select  (V)   click an atom, or drag a box around several
+  Move    (M)   drag atoms. Physics is bypassed: the atom stays exactly under
+                your cursor while you hold it, then physics resumes on release.
+  Force   (F)   click an atom (or box-select a group with V first), hold the
+                mouse button and drag away from it. An arrow appears showing
+                the force in newtons and the speed each atom will gain.
+                Release to push. A longer drag = a stronger push; heavier
+                atoms move less. Force strength is adjustable in settings.
+  Drop    (D)   click anywhere to place more atoms
+  Heat    (H)   drag over atoms to heat them up
+  Cold    (C)   drag over atoms to cool them down
+  Track   (T)   keep the camera centred on what you are hovering (press again
+                or Esc to stop). Follows a whole bonded group, not just one atom.
+
+  Ctrl+C / Ctrl+V   copy and paste selected atoms (bonds & charges are kept)
+  Delete            remove selected atoms
+  Ctrl+A            select all
+  Space + drag      move the view around
+  Mouse wheel       zoom in / out
+  Alt + wheel       change brush radius without touching the slider
+  Alt+Shift+wheel   change brush power without touching the slider
+  Esc               clear selection / cancel force / stop tracking / close a dialog
+
+All shortcuts can be re-assigned in Settings. The toolbar always shows the key
+currently assigned to each tool; the keys in this guide are the defaults. Click
+a shortcut box and press Backspace or Delete to disable that binding.
+
+
+MEDIUM
+------
+The MEDIUM buttons on the left choose a GLOBAL environment: vacuum, air, water
+or oil. There is no painting any more — just click one. Faint background atoms
+appear behind the scene: water cools strongly, oil less, air weakly, and vacuum
+does nothing. They drift, bump into matter and exchange heat with it. Heat and
+cold rays warm the background too. Background atoms are decoration only: they
+never count toward the atom total and are not saved.
+
+Type "medium water" or "mediumtemp 350" in the command line if you prefer.
+Your medium choice and its temperature are saved with the settings, so they are
+still there after a reload. The atom scene has its own save/load: use the "save"
+and "load" buttons at the top right. "clear" asks for confirmation with a
+"clear + don't show again" button; you can switch confirmation back on in
+Settings. Your discovered compounds stay saved even when the scene is emptied.
+
+
+HOVERING & THE COMPOUND INDEX
+-----------------------------
+Hover over a bonded group and a tooltip shows its FORMULA and NAME, for
+example "H2O  Water", "NaCl  Sodium chloride" or "HCl  Hydrogen chloride".
+It also shows the NET CHARGE, the LIVE TEMPERATURE and a STABILITY state
+(STABLE / EXCITED / UNSTABLE) — all refresh while you hold the mouse still, so
+you can watch a hot or reacting group change without moving. The exact atom
+under your cursor keeps a gold ring; the other atoms in that molecule get a
+faint gold ring so you can see the whole compound. The bright line is the bond.
+Unknown combinations get an automatic chemistry-style name.
+
+Metals are different: a pile of iron atoms is labelled "Pure Iron lattice",
+not "Fe44 cluster". Metals form a bulk lattice, not little molecules with
+made-up formulas, so they are not saved as compounds. Iron plus copper is
+called an "Iron–copper alloy" (the metal with more atoms comes first).
+
+Every REAL compound you hover or create in a reaction is saved in the COMPOUND
+INDEX on the right, along with how many times you found it. The index is saved
+in your browser, so it is still there after you close and reopen the page.
+Its header reads "X found · Y in world · Z catalogue": "found" is permanent,
+while "in world" is live and drops to 0 when you press CLEAR.
+
+Click a compound card to select it, then press "spawn at center" or use Drop (D)
+to place ready-made molecules. Spawning at the cursor stays inside the brush
+circle; if the circle is too small for many copies, fewer spawn instead of
+leaking outside it. The compound search searches the whole catalogue,
+not only the compounds you have discovered, so you can try any formula. Spawned
+molecules start already bonded: O2 gets a double bond, N2 a triple bond, CO2
+two double bonds, H2O two single bonds, and so on. Valence is never exceeded.
+
+NAMES YOU WILL SEE
+------------------
+Common molecules keep their real names: Water (H2O), Ammonia (NH3),
+Hydrazine (N2H4), Diazene (N2H2), Methane (CH4), Hydrogen chloride (HCl),
+Hydrogen peroxide (H2O2), Carbon dioxide (CO2), Carbon monoxide (CO),
+Iron(III) oxide (Rust) and Iron(III) chloride.
+
+Two metals together are an alloy, listed with the most common metal first:
+"Iron–copper alloy". One metal on its own is "Pure Iron lattice". Salts use
+proper Stock numbers such as "Iron(II) oxide" rather than awkward prefixes.
+The mono-/di-/tri- prefixes and the "-ide" ending are only used for two
+different non-metals, like "carbon dioxide".
+
+Reaction ripples are small and tidy, and identical reactions that happen near
+each other are aggressively merged into ONE ripple labelled "×N" — so a busy
+field of 200 H+H reactions becomes just a few markers, not a screen full. The
+markers stay a sensible size even when you zoom right into the atomic view.
+
+Atoms and compounds are now spawned with generous spacing, so a fresh pile of
+40 atoms settles calmly instead of exploding apart on the first frame. Use the
+heat ray, cold ray, Force tool or the time selector if you want to stir things
+up on purpose.
+
+
+DAILY QUEST
+-----------
+The "DAILY QUEST" panel on the right has one goal each day: MAKE A COMPOUND.
+You can do it either by spawning a ready-made molecule from the Compound Index
+or by reacting atoms together to create one. It ticks off by itself and stays
+done until tomorrow, even if you close the browser.
+
+
+SETTINGS
+--------
+Click "settings" at the top right. You can change:
+
+  theme            terminal green / ice cyan / amber / rose
+  temperature      Kelvin, Celsius or Fahrenheit (every readout changes)
+  ripples          turn reaction ripples and labels on/off
+  grid             turn the background grid on/off
+  glow             turn glow effects on/off
+  third-body       realistic bond stabilisation (on by default — leave it on)
+  auto-pause       pause the simulation when the browser tab is hidden
+  ask before clear turn the clear confirmation back on after “don’t show again”
+  maximum atoms    the atom budget (100–20,000; lowering it trims extra atoms)
+  force strength   how hard the Force tool pushes
+  shortcuts        click a box and press a new key to reassign it
+
+Settings save automatically. The simulation itself always runs in kelvin;
+the choice only changes what you see.
+
+
+THE COMMAND LINE (bottom)
+-------------------------
+Optional, for people who like typing. Type "help" and press Enter.
+A few examples:
+
+  spawn fe solid 300 60      make 60 iron atoms at 300 K
+  spawn H2O 400 20 cloud     make 20 water molecules, hot, as a cloud
+  heat 900                   set all atoms to 900 K
+  state gas                  turn all atoms into gas
+  zoom atomic                jump to the atomic view
+  zoom wide                  jump far out
+  force 150 1 0              push all atoms with 150 N to the right
+  tool force                 switch to the Force tool
+  charge 1                   give the selected atoms a +1 charge
+  medium water               switch the whole environment
+  mediumtemp 350             set the background temperature
+  timescale 3600             make chemistry/clock run 1 hour per second
+  track                      follow the hovered atom or compound
+  clear                      empty the world
+  save / load                save or reload your creation (bonds are kept)
+
+
+CHEMICAL REACTIONS
+------------------
+Atoms react when they get hot enough. A bright line means two atoms are
+bonded, and a flash with a label appears when a reaction happens.
+
+There are 40 named reactions plus a conservative rule for other element pairs.
+The exact pathway count is shown in Help. Every named reaction is fully balanced
+at the atomic level and carries a real ignition temperature, activation energy
+and enthalpy, so chemistry behaves like chemistry rather than a hot
+atoms-to-molecules lottery.
+
+The compound index is backed by a bundled real-compound data file (539 measured
+formulas downloaded from Wikidata). It supplies real names, room-temperature
+phases, melting points, boiling points and densities, and it works offline from
+file:// — the app never calls the internet. Curated common names such as "Water"
+and "Iron(III) oxide (Rust)" stay authoritative where several data sources
+disagree.
+
+Try this exact experiment:
+  Type:  spawn H2 300 30      and press Enter
+  Type:  spawn Cl2 300 30     and press Enter
+  Type:  heat 700             and press Enter
+The hydrogen and chlorine combine into hydrogen chloride (HCl). The reaction
+releases heat, so the new molecules shoot off and then slowly cool.
+
+Compounds can react as whole molecules too, without first falling apart into
+free atoms. These direct recipes are built in:
+  H2 + Cl2 -> 2 HCl          2 H2 + O2 -> 2 H2O
+  N2 + 3 H2 -> 2 NH3        CH4 + 2 O2 -> CO2 + 2 H2O
+  2 CO + O2 -> 2 CO2        C + O2 -> CO2
+  2 Mg + O2 -> 2 MgO        2 Fe + O2 -> 2 FeO
+  4 Fe + 3 O2 -> 2 Fe2O3    2 Zn + O2 -> 2 ZnO
+  4 Ta + 5 O2 -> 2 Ta2O5    4 Al + 3 O2 -> 2 Al2O3
+  4 Cr + 3 O2 -> 2 Cr2O3    Mn + O2 -> MnO2
+  U + O2 -> UO2
+Spawn the intact molecules from the compound index, then heat the mixture above
+that recipe's ignition temperature. A cold mixture does nothing; heat makes it
+convert straight to the balanced products.
+
+Other named reactions included:
+  H + Cl -> HCl        H + F -> HF         H + Br -> HBr
+  Na + Cl -> NaCl      2 H + O -> H2O      C + O -> CO
+  Mg + O -> MgO        Fe + O -> FeO       Fe + 3Cl -> FeCl3
+  2Fe + 3O -> Fe2O3    N + 3H -> NH3       C + 4H -> CH4
+  H+H -> H2, Cl+Cl -> Cl2, O+O -> O2, N+N -> N2
+  Zn + O -> ZnO, 2Ta + 5O -> Ta2O5, 2Al + 3O -> Al2O3 (surface oxides)
+  2Cr + 3O -> Cr2O3, Mn + 2O -> MnO2 (common stable oxide phases)
+  U + 2O -> UO2 (uranium burns through its flaky oxide)
+  3Zn + Fe2O3 -> 3ZnO + 2Fe  (zinc thermite)
+  2Al + Fe2O3 -> Al2O3 + 2Fe (aluminium thermite)
+  3U + 2Fe2O3 -> 3UO2 + 4Fe (uranium redox)
+
+Free-atom recipes use atomisation-corrected heats: breaking H2 or O2 apart first
+costs energy, so free H + Cl releases about 431 kJ/mol, while the intact-molecule
+H2 + Cl2 recipe above releases about 185 kJ/mol for two HCl. Both are shown so
+the equation and the heat released always describe the same reaction.
+
+IGNITION TEMPERATURE AND REACTION RATE
+Every reaction has a minimum IGNITION TEMPERATURE. Below it, nothing happens
+however close the atoms are: at room temperature zinc, tantalum and uranium
+metals stay metallic, iron oxide stays put, and solid metals never spontaneously
+turn into an alloy. Heat the region with the heat tool (or "heat N") and once
+it crosses the threshold the reaction starts. Above the threshold the rate
+follows an ARRHENIUS curve — it grows exponentially with temperature, so a small
+extra amount of heat makes a big difference. There is no random instant
+conversion at room temperature.
+
+Thermite needs a genuine ignition: zinc reduces iron(III) oxide only above
+about 1180 K (> 900 C), aluminium above about 1470 K (> 1200 C). Once started, the large
+exothermic enthalpy heats the new products and spills over into nearby atoms,
+so a hot spot can propagate a self-sustaining chain reaction.
+
+PASSIVATING OXIDE FILMS
+At 20-100 C an exposed zinc or tantalum atom grows only a THIN oxide skin —
+ZnO or Ta2O5 — and that skin shields the metal underneath. Interior atoms are
+marked as bulk and cannot take oxygen, so the whole block is not consumed.
+Only above the oxide's breakdown/diffusion temperature, or when the metal is
+molten or vaporised, can oxygen reach the bulk. Uranium is the opposite: its
+oxide is not protective, so it oxidises through and can burn.
+
+ALLOYS AND INTERMETALLICS
+Solid metals do NOT alloy on contact. At least one component must be molten or
+liquid first. When they do mix, the name reflects the real atomic ratio: zinc
+and uranium form UZn12 or U2Zn17 intermetallic phases at the right stoichiometries,
+near-equal mixes are labelled a solid solution, and other ratios print their
+counts. No more generic "X–Y alloy" for everything.
+
+Whether a reaction warms or cools things comes from its real enthalpy (ΔH).
+Exothermic reactions release heat into the products and neighbouring atoms;
+endothermic ones cool the region. Very high heat breaks bonds again.
+
+Forming a bond is exothermic overall, but the new pair must get rid of the
+extra energy or it would break straight away. A nearby third atom (or the
+background medium) carries that energy away — this is called THIRD-BODY
+STABILISATION and it is on by default. It is why O2 stays formed instead of
+flickering on and off. Breaking a bond is the opposite: it costs energy, so
+the fragments COOL slightly. A freshly separated pair also has a short
+cooldown before it can bond again, which stops an endless form/break loop
+that would otherwise manufacture heat from nothing. Freshly spawned compounds
+get a short grace period so they never appear half-built.
+
+At the same temperature, light atoms move faster than heavy ones so that all
+species carry the same kinetic energy (equipartition). Compressed bonds push
+their atoms apart with a proper short-range repulsive core.
+
+The time selector in the top bar speeds up chemistry and the clock up to
+1 year per second. Atoms themselves still move at normal speed; only reactions
+and the clock run faster.
+
+Noble gases cannot form ordinary bonds: neutral helium has exactly ZERO bonds
+and pushes other atoms away if you try. Select helium, charge it to +1 with
+the buttons in the Selection panel (or "charge 1"), choose the VACUUM medium,
+then add hydrogen: you get HeH+, the only stable helium molecule. In air or
+water a passing atom takes the proton instead and helium becomes neutral again.
+Any deliberately unstable state falls apart quickly with an outward burst, and
+the tooltip shows it as UNSTABLE while it happens.
+
+The noble metals — palladium, silver, platinum, gold and mercury — are also
+chemically inert here. They stay as single atoms and never form oxides, salts
+or mixed alloys, so you will never see a nonsense name like "gold oxide" or
+"gold–oxygen–zinc alloy". A lone gold atom is simply labelled "Gold atom".
+(Ordinary metals such as iron, copper and zinc still form lattices and alloys.)
+
+REALISM RULES
+-------------
+The compound index only lists formulas that can actually exist here. Every
+entry is checked before it appears: its atoms must be able to form one connected
+molecule, its elements must have real bonding capacity, and absurd formulas
+such as MnH7, MnF7, Li2H2 or "gold oxide" are never offered. Multiplying an
+empirical formula to invent a bigger molecule is not done — real dimers such
+as hydrogen peroxide (H2O2) and hydrazine (N2H4) are listed explicitly instead.
+A formula confirmed by the bundled real-data index may pass the cautious
+oxidation-state filter, which is how UZn12 and U2Zn17 stay available. An
+unindexed pile of three or more different elements is labelled an "Unindexed
+... mixture", never a made-up compound or an oxide–metal alloy.
+
+An atom's electrical charge is limited to oxidation states the element really
+reaches. Sodium is only ever +1 and magnesium only +2, even if four or six
+neighbours touch them: extra contacts are plain electrostatic neighbours and
+do not inflate the formal charge. When a bond breaks, exactly the charge that
+was transferred on formation is returned, so charge cannot leak. Proton
+transfer carries the +1 charge of HeH+ across to the new molecule instead of
+silently deleting it.
+
+Bond types follow chemistry rather than a raw electronegativity cutoff: two
+nonmetals share electrons (even very polar HF is covalent), while a metal with
+a nonmetal forms an ionic salt. Positive and negative ions cancel overall.
+
+The simulation is a teaching model rather than a laboratory instrument. Some
+conveniences remain: phase changes flip at the melting/boiling point without a
+full latent-heat reservoir, electrostatic forces act over a limited range, the
+background medium behaves as a large heat bath, and bond strengths for unusual
+element pairs are estimated rather than tabulated from laboratory data. These
+keep it fast and stable on an ordinary laptop.
+
+
+FUNDAMENTAL PROPERTIES
+----------------------
+Click any element to see its electronegativity, valence (maximum number of
+bonds), common oxidation states, ionisation energy, electron affinity and
+covalent radius. These are not just labels — they drive the simulation:
+
+  * Bond type:
+      metal touching metal -> metallic       (silver line, bulk material)
+      small EN difference  -> covalent       (cyan bond line)
+      medium EN difference -> polar covalent (purple line, partial charges)
+      large EN difference  -> ionic          (orange line, full + / - charges)
+  * Charged atoms attract or repel each other.
+  * Valence is the MAXIMUM number of bonds an atom can make. Once it reaches
+    that number it stops bonding: oxygen makes at most two bonds, hydrogen
+    one, carbon four, etc. This also stops reactions looping forever.
+  * Bond order counts toward valence: O2 is a double bond, N2 a triple bond,
+    CO2 has two doubles. An atom can never be over-bonded.
+  * Bonded groups keep VSEPR shapes: 2 groups spread to 180 degrees (CO2),
+    3 groups to about 120 (NH3), 4 groups to about 109.5 (CH4, H2O bends).
+  * Unbonded atoms feel a Lennard-Jones force: very strong repulsion when too
+    close, weak van der Waals attraction a bit farther away. That is why gases
+    stay apart, liquids cling and solids pack into rows. Iron forms a bulk
+    metallic lattice ("Pure Iron lattice"), not a fake molecule like "Fe44 cluster".
+  * Very high temperatures break bonds; the hotter, the easier. Molecules are
+    also not created above the temperature at which their own bonds could
+    survive, so 6000 K water does not make oxygen endlessly form and break O2.
+  * Reactions need ignition heat and balance their atoms exactly. Solid metals
+    do not alloy until one is molten; reactive metals only form a thin,
+    self-limiting oxide skin at low temperature.
+
+Try typing "charge 1" in the command line with atoms selected, then watch
+them push each other apart (or pull toward negatively charged atoms).
+
+
+GOOD THINGS TO TRY
+------------------
+- Spawn water (H2O) using the command line, then heat it to 400 K and watch
+  it boil into a gas. Cool it down and watch it condense.
+- Spawn iron, then turn gravity on in the left panel and watch it pile up.
+- Turn ambient cooling off, then heat something — it will stay hot.
+- Build HeH+: switch to vacuum, charge a helium atom to +1, add hydrogen and
+  watch the bond form. Then switch to air and watch the proton get stolen.
+- Set "1 year/s" in the top bar, spawn H2 and Cl2, and watch HCl form rapidly
+  while the atoms themselves still drift at a normal speed.
+- Use the Force tool on a big group of atoms and watch them fly together.
+- Change the theme and temperature units in Settings.
+- Search the compound index for "water", "oxide" or "acid" and spawn compounds
+  you have not discovered yet.
+
+
+ABOUT THE SIMULATION
+--------------------
+This is an educational particle model, not real quantum chemistry. Atoms use
+each element's real melting and boiling points, so phase changes behave in a
+scientifically believable way. The drawings are stylised ASCII-inspired art.

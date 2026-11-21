@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CHEM//SIM — 2D Chemistry Sandbox</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+
+  <header id="topbar">
+    <div class="brand">CHEM<span class="dim">//</span>SIM <span class="version">v0.1</span></div>
+    <div class="status">
+      <span id="stat-particles">0 atoms</span>
+      <span class="sep">/</span>
+      <span id="stat-fps">-- fps</span>
+      <span class="sep">/</span>
+      <span id="stat-scale">1 nm</span>
+      <span class="sep">/</span>
+      <span id="stat-reactions">0 reactions</span>
+      <span class="sep">/</span>
+      <label class="timescale">time
+        <select id="time-scale">
+          <option value="1">1 s/s</option>
+          <option value="60">1 min/s</option>
+          <option value="3600">1 hour/s</option>
+          <option value="86400">1 day/s</option>
+          <option value="31536000">1 year/s</option>
+        </select>
+      </label>
+      <span id="stat-elapsed" class="elapsed">0 s</span>
+      <span id="stat-paused" class="badge hidden">PAUSED</span>
+    </div>
+    <div class="topactions">
+      <button id="btn-settings" class="btn">settings</button>
+      <button id="btn-help" class="btn">? help</button>
+      <button id="btn-save" class="btn" title="Save the current scene in this browser">save</button>
+      <button id="btn-load" class="btn" title="Load the last saved scene">load</button>
+      <button id="btn-pause" class="btn">|| pause</button>
+      <button id="btn-clear" class="btn danger">clear</button>
+    </div>
+  </header>
+
+  <aside id="toolbar">
+    <div class="panel-title">TOOLS</div>
+    <button class="tool active" data-tool="select"><span class="glyph">[ ]</span><span class="tname">Select</span><kbd>V</kbd></button>
+    <button class="tool" data-tool="move"><span class="glyph">&lt;&gt;</span><span class="tname">Move</span><kbd>M</kbd></button>
+    <button class="tool" data-tool="force"><span class="glyph">-&gt;</span><span class="tname">Force</span><kbd>F</kbd></button>
+    <button class="tool" data-tool="drop"><span class="glyph">+</span><span class="tname">Drop</span><kbd>D</kbd></button>
+    <button class="tool" data-tool="heat"><span class="glyph">^^</span><span class="tname">Heat ray</span><kbd>H</kbd></button>
+    <button class="tool" data-tool="cold"><span class="glyph">vv</span><span class="tname">Cold ray</span><kbd>C</kbd></button>
+    <button id="btn-track" class="tool"><span class="glyph">(&gt;)</span><span class="tname">Track object</span><kbd>T</kbd></button>
+    <div class="hintbox"><b>Move</b> sticks atoms to your cursor and ignores physics. <b>Force</b>: click an atom (or select a group first), drag to aim, release to push. <b>Track</b> keeps the camera centred on what you hover or select.</div>
+
+    <div class="panel-title mt">MEDIUM</div>
+    <div class="viewbtns">
+      <button class="btn small medium-btn" data-medium="vacuum">vacuum</button>
+      <button class="btn small medium-btn active" data-medium="air">air</button>
+      <button class="btn small medium-btn" data-medium="water">water</button>
+      <button class="btn small medium-btn" data-medium="oil">oil</button>
+    </div>
+    <label class="field">medium temp <span id="medium-temp-val" class="val">293 K</span>
+      <input type="range" id="medium-temp" min="1" max="6000" value="293">
+    </label>
+    <div class="hintbox">The medium is a global environment of faint background atoms. Select one above; no painting needed. Heat/cold rays warm the background too.</div>
+
+    <div class="panel-title mt">BRUSH</div>
+    <label class="field">radius <span id="brush-val" class="val">60</span>
+      <input type="range" id="brush-radius" min="10" max="220" value="60">
+    </label>
+    <label class="field">power <span id="power-val" class="val">400</span>
+      <input type="range" id="brush-power" min="50" max="2000" step="50" value="400">
+    </label>
+    <div class="hintbox">Turn the wheel while holding <b>Alt</b> to change radius, or <b>Alt+Shift</b> to change power — no need to touch the sliders.</div>
+
+    <div class="panel-title mt">WORLD</div>
+    <label class="chk"><input type="checkbox" id="opt-gravity"> gravity</label>
+    <label class="chk"><input type="checkbox" id="opt-walls" checked> container walls</label>
+    <label class="chk"><input type="checkbox" id="opt-ambient" checked> ambient cooling</label>
+
+    <div class="panel-title mt">ZOOM</div>
+    <div class="viewbtns">
+      <button class="btn small zoom-btn" data-zoom="wide">wide</button>
+      <button class="btn small zoom-btn active" data-zoom="matter">matter</button>
+      <button class="btn small zoom-btn" data-zoom="atomic">atomic</button>
+    </div>
+    <div class="hintbox">scroll = zoom · space/middle-drag = pan</div>
+  </aside>
+
+  <main id="stage">
+    <canvas id="canvas" tabindex="0" role="img" aria-label="Chemistry simulation canvas. Use the tool buttons or V, M, F, D, H and C keys."></canvas>
+    <div id="tooltip" class="hidden"></div>
+    <div id="scalebar"><div id="scalebar-line"></div><span id="scalebar-label">1 nm</span></div>
+    <div id="watermark">CHEM//SIM :: educational particle model</div>
+  </main>
+
+  <div id="resize-handle" title="drag to resize the periodic table panel"></div>
+
+  <aside id="rightpanel">
+    <div class="panel-title">PERIODIC TABLE <button id="btn-expand-table" class="mini">expand</button> <button id="btn-toggle-table" class="mini">hide</button></div>
+    <input id="element-search" class="search" type="text" placeholder="search element / symbol…" autocomplete="off">
+    <div id="periodic-table"></div>
+    <div class="legend" id="legend"></div>
+
+    <div class="panel-title mt">COMPOUND INDEX <span id="index-count" class="dim">0 found · 0 in world · 0 catalogue</span></div>
+    <input id="compound-search" class="search" type="text" placeholder="search all compounds / formulas…" autocomplete="off">
+    <div id="compound-index" class="compound-index"><span class="dim">hover a bonded group or make a reaction to discover compounds…</span></div>
+
+    <div class="panel-title mt">DAILY QUEST <span id="quest-date" class="dim"></span></div>
+    <div id="daily-quest" class="daily-quest">
+      <div class="quest-head"><span class="glyph">[+]</span><b>Make a compound</b><span id="quest-count" class="quest-count">0 / 1</span></div>
+      <div class="quest-track"><div id="quest-fill"></div></div>
+      <div id="quest-hint" class="quest-hint dim">Spawn a bonded molecule from the Compound Index, or react atoms to make one.</div>
+    </div>
+
+    <div class="panel-title mt">SPAWN SOURCE <span id="el-z" class="dim"></span></div>
+    <div id="element-detail" class="detail"></div>
+
+    <div class="panel-title mt">SPAWN <button id="btn-toggle-spawn" class="mini">hide</button></div>
+    <div id="spawn-config">
+      <div class="row"><span>element</span><b id="spawn-element">H</b></div>
+      <label class="field">state
+        <select id="spawn-state">
+          <option value="auto">auto (from temp)</option>
+          <option value="solid">solid</option>
+          <option value="liquid">liquid</option>
+          <option value="gas">gas</option>
+        </select>
+      </label>
+      <label class="field">temperature <span id="spawn-temp-val" class="val">293 K</span>
+        <input type="range" id="spawn-temp" min="1" max="6000" value="293">
+      </label>
+      <label class="field">count <span id="spawn-count-val" class="val">40</span>
+        <input type="range" id="spawn-count" min="1" max="300" value="40">
+      </label>
+      <label class="field">arrangement
+        <select id="spawn-arrange">
+          <option value="cluster">cluster</option>
+          <option value="grid">grid</option>
+          <option value="cloud">gas cloud</option>
+          <option value="single">single</option>
+        </select>
+      </label>
+      <button id="btn-spawn" class="btn primary wide">+ spawn at center</button>
+      <div class="hintbox">then use <b>Drop (D)</b> to place more on the canvas</div>
+    </div>
+
+    <div class="panel-title mt">SELECTION <button id="btn-toggle-inspect" class="mini">hide</button></div>
+    <div id="inspector" class="detail"><span class="dim">select atoms to inspect</span></div>
+  </aside>
+
+  <footer id="cmdbar">
+    <span class="prompt">&gt;</span>
+    <input id="cmd-input" type="text" placeholder="type help for commands…" autocomplete="off" spellcheck="false">
+    <span class="hint">ENTER to run &nbsp;·&nbsp; UP for history</span>
+  </footer>
+
+  <div id="help-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Quick start and help">
+    <div class="modal">
+      <div class="modal-head"><span>QUICK START // CHEM//SIM</span><button id="btn-close-help" class="mini">x close</button></div>
+      <div class="modal-body">
+        <h3>60-second first experiment</h3>
+        <ol>
+          <li>Pick an element from the big periodic table on the right (try <b>O</b> for oxygen). Use <b>expand</b> for a huge table.</li>
+          <li>Choose a state and temperature on the right.</li>
+          <li>Click <b>spawn at center</b>, or press <b>D</b> and click on the canvas to drop atoms.</li>
+          <li>Press <b>H</b> and drag over them to heat — watch them melt, then boil into a gas.</li>
+          <li>Press <b>C</b> and drag to cool them back down.</li>
+          <li>Scroll the mouse wheel to zoom from individual atoms out to a bulk view.</li>
+          <li>Hover over a bonded group to see its <b>formula and name</b> (e.g. H₂O — Water). Named compounds are saved in the compound index automatically; bulk metals are labelled as materials instead.</li>
+        </ol>
+        <h3>Tools &amp; keys</h3>
+        <div class="grid2">
+          <div><kbd>V</kbd> select (click or box)</div><div><kbd>M</kbd> move / drag (bypasses physics)</div>
+          <div><kbd>F</kbd> force / push</div><div><kbd>D</kbd> drop (spawn at cursor)</div>
+          <div><kbd>H</kbd> heat ray</div><div><kbd>C</kbd> cold ray</div>
+          <div><kbd>T</kbd> track hovered object</div><div><kbd>Ctrl+C</kbd> / <kbd>Ctrl+V</kbd> copy / paste</div>
+          <div><kbd>Alt+wheel</kbd> brush radius</div><div><kbd>Alt+Shift+wheel</kbd> brush power</div>
+          <div><kbd>Del</kbd> delete selected</div><div><kbd>Ctrl+A</kbd> select all</div>
+          <div><kbd>Space</kbd>+drag pan</div><div><kbd>wheel</kbd> zoom</div>
+          <div><kbd>+ / −</kbd> zoom in / out</div><div><kbd>Esc</kbd> clear selection, tracking or close a dialog</div>
+        </div>
+        <p class="dim">Keys shown here are the defaults; the toolbar and <b>settings</b> show your current bindings. Every shortcut can be changed there (clear a box to disable it). Copy/paste keeps bonds and charges, so a whole molecule can be duplicated intact.</p>
+        <p class="dim">Use the <b>save</b> and <b>load</b> buttons to keep a scene in this browser. <b>clear</b> asks for confirmation until you choose “don’t show again”; you can turn confirmation back on in <b>settings</b>. Your discovered compounds stay saved.</p>
+        <h3>Force tool</h3>
+        <p class="dim">Select one atom with <b>F</b> and click it, or use <b>V</b> to box-select a group first and then press <b>F</b>. Hold the mouse button and drag away from the atoms: an arrow appears with the force in <b>newtons</b> and the speed each atom will gain. Release to apply the push. Bigger drag = bigger force; heavier atoms move less.</p>
+        <h3>Command line</h3>
+        <p class="dim">Type <b>help</b> in the bottom bar for the full list. Examples:</p>
+        <pre>spawn fe solid 300 60
+spawn h2o 400 40 cloud
+heat 800
+state gas
+charge 1          <span style="color:#638274">// charge the selection</span>
+zoom atomic
+zoom wide
+medium water      <span style="color:#638274">// air / water / oil / vacuum</span>
+mediumtemp 350
+timescale 3600    <span style="color:#638274">// 1 hour per second</span>
+track             <span style="color:#638274">// follow hovered object</span>
+save / load       <span style="color:#638274">// keeps bonds &amp; charges</span>
+clear</pre>
+        <h3>Compound index</h3>
+        <p class="dim">Whenever a real compound reacts or is hovered, its formula and name are saved in the <b>compound index</b> on the right. The index survives closing the browser. Its header shows <b>found</b> (your permanent discoveries), <b>in world</b> (how many distinct compounds are on the canvas right now) and the <span id="possible-compounds">?</span> compounds the model can describe. Clearing the world drops <b>in world</b> to 0 but keeps your discoveries. Click any card to select that compound, then use <b>spawn</b> exactly like you do with an element. Spawns at the cursor stay inside the brush circle: if the circle is too small for many copies, fewer are spawned rather than leaking outside it. The search box searches the whole catalogue, even compounds you have not found yet. A pile of iron atoms is labelled <b>Pure Iron lattice</b>, not a fake formula like “Fe44 cluster” — metals form a bulk lattice, not discrete molecules, so they are not compounds and are not saved in the index.</p>
+        <h3>Names &amp; daily quest</h3>
+        <p class="dim">Names follow real conventions. Common molecules use their everyday names: <b>Water</b>, <b>Ammonia</b>, <b>Hydrazine</b>, <b>Diazene</b>, <b>Methane</b>, <b>Hydrogen peroxide</b> and <b>Iron(III) oxide (Rust)</b>. A cluster of two metals is named from its real atomic ratio: zinc + uranium at the right proportions becomes <b>UZn12</b> or <b>U2Zn17</b> intermetallic, near-equal mixes are a <b>solid solution</b>, and other ratios print their counts. One metal becomes <b>Pure Iron lattice</b>. Salts use Stock numbers like <b>Iron(II) oxide</b> instead of Greek prefixes. Prefixes such as mono-/di-/tri- and the -ide ending are only used for two different non-metals, e.g. <b>carbon dioxide</b>.</p>
+        <p class="dim">The <b>DAILY QUEST</b> panel on the right has one small goal each day: <b>make a compound</b>. Spawn any ready-made molecule from the Compound Index, or react atoms together to form one. It ticks off automatically and saves in this browser; a new quest appears the next day.</p>
+        <h3>Fundamental properties</h3>
+        <p class="dim">Every element carries real data: electronegativity, valence (maximum bonds), common oxidation states, first ionisation energy, electron affinity and covalent radius. Click any element to see them. Bonds are classified like this:</p>
+        <pre>metal touching metal   metallic      (silver line)
+ΔEN &lt; 0.4            covalent      (cyan line)
+0.4–1.7              polar covalent (purple, partial charges)
+ΔEN ≥ 1.7            ionic         (orange, full +/− charges)</pre>
+        <p class="dim"><b>Valence</b> is a hard limit: hydrogen makes 1 bond, chlorine 1, oxygen 2, nitrogen 3, carbon 4. Bond order counts too — O₂ is a double bond, N₂ a triple bond, CO₂ two doubles — so an atom can never be over-bonded. Ionic and metallic contacts use a separate coordination allowance, so a salt lattice or a metal bar can pack many neighbours without breaking those rules.</p>
+        <p class="dim">Bonded atoms also keep their <b>VSEPR geometry</b>: two electron groups spread to 180°, three to about 120°, four to about 109.5°. Angular springs gently push bonded groups toward those angles, so water bends, CO₂ stays straight and methane forms a tetrahedron. Spawn H2O, CO2, NH3 or CH4 from the compound index to see the shapes.</p>
+        <p class="dim">Unbonded atoms feel a <b>Lennard-Jones</b>-style force: a very steep repulsion at very short range (atoms cannot overlap) and a weak van der Waals attraction a little farther out. That is what lets gases stay separate, liquids cling together and solids settle into close-packed rows. Metals add non-directional cohesion, so a pile of iron becomes <b>Pure Iron lattice</b>, a bulk lattice with no fake molecular formula. Ionic charges add Coulomb attraction/repulsion, which drives alternating +/− packing in salts.</p>
+        <p class="dim">Type <b>charge 1</b> to charge the selection and watch Coulomb forces in action.</p>
+        <h3>Chemical reactions</h3>
+        <p class="dim">There are <b id="possible-reactions">?</b> possible reaction pathways: <b id="named-recipes">29 named reactions</b> plus conservative rules for <span id="possible-pairs">?</span> other valence-capable element pairs. Every named reaction is atom-balanced and has a real ignition temperature, activation energy and enthalpy (ΔH). Repeated reactions close together are merged into one ripple with a ×count so the canvas stays readable.</p>
+        <pre>spawn H2 300 30
+spawn Cl2 300 30
+heat 700        <span style="color:#638274">// watch HCl form</span></pre>
+        <p class="dim">Every reaction has a minimum <b>ignition temperature</b>: below it nothing happens however close the atoms are. At room temperature solid metals stay metallic and iron oxide stays put — zinc thermite needs about 1100 K (> 800 C), aluminium thermite about 1200 K. Once lit, the rate rises exponentially with temperature (an <b>Arrhenius</b> curve). Exothermic enthalpy spills into neighbouring atoms so a hot spot can propagate. Solid metals do not alloy until one is molten; reactive metals like zinc and tantalum grow only a thin, self-limiting oxide skin at low temperature that shields the bulk until the oxide breaks down. Uranium is pyrophoric and oxidises through. Very high heat breaks bonds again — and molecules are no longer formed above the temperature at which their own bonds could survive, so a boiling-hot medium cannot churn out molecules that instantly shatter.</p>
+        <p class="dim"><b>Whole compounds react directly too.</b> Intact spawned molecules are consumed as complete units: H2 + Cl2 -> 2 HCl, 2 H2 + O2 -> 2 H2O, N2 + 3 H2 -> 2 NH3, CH4 + 2 O2 -> CO2 + 2 H2O, 2 CO + O2 -> 2 CO2 and C + O2 -> CO2. They still need their own ignition temperature, so a cold mixture stays put; once heated they convert straight to products instead of waiting for the molecules to fall apart into free atoms first.</p>
+        <p class="dim">Named recipes: H+H -> H2, Cl+Cl -> Cl2, O+O -> O2, N+N -> N2, H2+Cl2 -> HCl, H2+F2 -> HF, H+Br -> HBr, Na+Cl -> NaCl, 2H2+O2 -> H2O, C+O -> CO, 2Mg+O2 -> MgO, Fe+O -> FeO, Fe+3Cl -> FeCl3, 4Fe+3O2 -> Fe2O3, N2+3H2 -> NH3, C+2H2 -> CH4, CH4+2O2 -> CO2+2H2O, 2CO+O2 -> 2CO2.</p>
+        <p class="dim"><b>Third-body stabilisation</b> is on by default. When two atoms bond, the extra energy cannot simply vanish: a nearby third atom (or the surrounding medium) carries it away. Without one, the pair would immediately break apart again — this is why O₂ no longer flickers endlessly between formed and broken. Breaking a bond is the opposite: it costs energy, so the fragments cool. A short cooldown then stops the same pair re-bonding instantly, which would otherwise create heat from nothing. Freshly spawned compounds get a short settling-in grace period so they never appear half-broken.</p>
+        <h3>Medium, time &amp; tracking</h3>
+        <p class="dim">The <b>MEDIUM</b> buttons on the left pick a global environment — <b>vacuum</b>, <b>air</b>, <b>water</b> or <b>oil</b>. There is no painting any more. Each choice fills the background with faint atoms that drift, bump into matter and exchange heat: water cools strongly, oil less, air weakly, and vacuum does nothing. Heat and cold rays warm the background too. Background atoms are only a backdrop — they never count toward the atom total and are not saved.</p>
+        <p class="dim">The <b>time</b> selector in the top bar speeds up chemistry and the clock (from 1 second to 1 year per real second) without making particles literally fly a year's worth of distance. Press <b>T</b> to keep the camera locked onto the atom you are hovering — press it again or <b>Esc</b> to stop.</p>
+        <h3>Charge, stability &amp; helium</h3>
+        <p class="dim">Select atoms and use the <b>charge</b> buttons in the Selection panel (or type <code>charge 1</code>) to set their electric charge. Hovering shows the <b>net charge</b>, live temperature and a <b>stability state</b> (STABLE / EXCITED / UNSTABLE) without moving the mouse.</p>
+        <p class="dim">Neutral noble gases have <b>zero chemical bonds</b>. Try to bond neutral helium and it pushes the other atom away with an <i>antibonding</i> ripple. Ionise it to <b>He +1</b> in a vacuum, then add hydrogen and the famous <b>HeH+</b> ion forms — the only stable helium molecule. In a denser medium a neutral atom steals the proton instead, leaving helium neutral again. Any deliberately unstable state decays quickly with an outward burst, and the tooltip shows it as UNSTABLE while it happens.</p>
+        <p class="dim">The <b>noble metals</b> (palladium, silver, platinum, gold and mercury) are chemically inert too: they stay as single atoms and never form oxides, salts or mixed alloys, so you will not see impossible names like “gold oxide”. Ordinary metals such as iron, copper and zinc still form lattices and alloys.</p>
+        <p class="dim">The compound index is curated: it only lists formulas whose atoms can form one connected molecule with real oxidation states, so impossible entries such as MnH7, MnF7 or Li2H2 never appear. Charges are capped at the states each element really reaches, and breaking a bond returns exactly the charge that forming it transferred. Reactions conserve every atom exactly, using balanced stoichiometry — excess atoms are left untouched. Reaction heat comes from each reaction's enthalpy (ΔH), split between the products and their neighbours — no reaction receives a free energy bonus, and a freshly separated pair cannot immediately re-bond.</p>
+        <h3>About the model</h3>
+        <p class="dim">This is an educational particle model — a deliberately simplified but internally consistent chemistry engine, not quantum mechanics. It cannot predict real reaction pathways, crystal structures, or quantum states, but electronegativity, charge, valence, bond energy, geometry and phase data all drive the simulation.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="settings-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Settings">
+    <div class="modal settings-modal">
+      <div class="modal-head"><span>SETTINGS</span><button id="btn-close-settings" class="mini">x close</button></div>
+      <div class="modal-body">
+        <label class="field">theme
+          <select id="set-theme">
+            <option value="green">Terminal green (default)</option>
+            <option value="cyan">Ice cyan</option>
+            <option value="amber">Amber console</option>
+            <option value="rose">Hot pink</option>
+          </select>
+        </label>
+        <label class="field">temperature units
+          <select id="set-units">
+            <option value="K">Kelvin (K)</option>
+            <option value="C">Celsius (°C)</option>
+            <option value="F">Fahrenheit (°F)</option>
+          </select>
+        </label>
+        <label class="chk"><input type="checkbox" id="set-ripples" checked> reaction ripples &amp; labels</label>
+        <label class="chk"><input type="checkbox" id="set-grid" checked> background grid</label>
+        <label class="chk"><input type="checkbox" id="set-glow" checked> glow effects</label>
+        <label class="chk"><input type="checkbox" id="set-thirdbody" checked> realistic third-body stabilisation</label>
+        <label class="chk"><input type="checkbox" id="set-autopause"> pause when the tab is hidden</label>
+        <label class="chk"><input type="checkbox" id="set-clearconfirm" checked> ask before clearing the world</label>
+        <label class="field">maximum atoms <span id="set-cap-val" class="val">3,500</span>
+          <input type="number" id="set-cap" min="100" max="20000" step="100" value="3500">
+        </label>
+        <label class="field">force strength <span id="set-force-val" class="val">1.0×</span>
+          <input type="range" id="set-force" min="20" max="300" value="100">
+        </label>
+        <h3>Keyboard shortcuts</h3>
+        <p class="dim">Click a box and press a new key to reassign it. Leave a box empty to disable that shortcut.</p>
+        <div class="keymap">
+          <label>select <input id="key-select" maxlength="8"></label>
+          <label>move <input id="key-move" maxlength="8"></label>
+          <label>force <input id="key-force" maxlength="8"></label>
+          <label>drop <input id="key-drop" maxlength="8"></label>
+          <label>heat ray <input id="key-heat" maxlength="8"></label>
+          <label>cold ray <input id="key-cold" maxlength="8"></label>
+          <label>track <input id="key-track" maxlength="8"></label>
+          <label>pan <input id="key-pan" maxlength="8"></label>
+          <label>zoom in <input id="key-zoomIn" maxlength="8"></label>
+          <label>zoom out <input id="key-zoomOut" maxlength="8"></label>
+        </div>
+        <p class="dim">Settings are saved automatically in this browser. Temperature units change every readout in the app; the simulation itself always runs in kelvin. Third-body stabilisation is the real rule that lets two atoms keep a new bond: a nearby atom or the medium carries away the extra energy.</p>
+        <button id="btn-reset-settings" class="btn small wide">reset settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="clear-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Clear world">
+    <div class="modal confirm-modal">
+      <div class="modal-head"><span>CLEAR WORLD</span><button id="btn-close-clear" class="mini">x cancel</button></div>
+      <div class="modal-body">
+        <p>Clear every atom and molecule? Your discovered compounds stay saved.</p>
+        <div class="dialog-actions">
+          <button id="btn-clear-cancel" class="btn">cancel</button>
+          <button id="btn-clear-once" class="btn danger">clear once</button>
+          <button id="btn-clear-always" class="btn danger">clear + don’t show again</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="table-overlay" class="overlay hidden">
+    <div class="modal table-modal">
+      <div class="modal-head"><span>PERIODIC TABLE // pick an element</span><button id="btn-close-table" class="mini">x close</button></div>
+      <div class="modal-body">
+        <input id="element-search-big" class="search" type="text" placeholder="search element / symbol…" autocomplete="off">
+        <div id="periodic-table-big"></div>
+        <div class="legend" id="legend-big"></div>
+        <div id="element-detail-big" class="detail big-detail"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden" role="status" aria-live="polite"></div>
+</div>
+
+<script src="js/compounddata.js"></script>
+<script src="js/elements.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
