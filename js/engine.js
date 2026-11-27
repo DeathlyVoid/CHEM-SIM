@@ -1039,7 +1039,12 @@
       });
     }
     const neutral = E.describeMolecule(sp.parts).formula;
-    const made = this.spawnMolecule(neutral, opts);
+    // HeH+ is the one curated ion whose bond cannot form until the noble gas
+    // is charged. Pre-charge it inside spawnMolecule, then skip the normal
+    // after-the-fact charge below so the group still has exactly +1.
+    const heliumIon = sp.charge > 0.15 && sp.parts.some(function (part) { return part.z === 2; });
+    const made = this.spawnMolecule(neutral, heliumIon
+      ? Object.assign({}, opts, { preChargeZ: 2, preCharge: sp.charge }) : opts);
     if (!made.length) return made;
     // Apply the isotope to the first atom of that element in each copy.
     const firstByZ = new Map();
@@ -1060,7 +1065,7 @@
       }
       // Non-hydrogen centre first: NH4+ lands on N, OH- on O, NO3- on N.
       let target = group.find(function (p) { return p.z !== 1; }) || group[0];
-      if (target) target.charge += sp.charge;
+      if (target && !heliumIon) target.charge += sp.charge;
     }
     return made;
   };
@@ -1380,16 +1385,25 @@
     const desc = E.describeMolecule ? E.describeMolecule(parts) : null;
     const productPhase = desc && E.moleculePhase ? E.moleculePhase(desc, temp) : null;
 
-    // NH4Cl is [NH4]+ Cl-, not a five-coordinate nitrogen molecule. The generic
-    // valence builder cannot express that, so make the ammonium ion explicitly
-    // and give the N–Cl contact an ionic bond type before formBond sees it.
+    // NH4+ is a four-coordinate nitrogen centre, and NH4Cl is [NH4]+ Cl-, not
+    // a five-coordinate nitrogen molecule. The generic valence builder reads
+    // N as three-bonded and leaves one hydrogen stranded, so make the ammonium
+    // topology explicitly and give the halide contact an ionic bond type.
     const ionicBonds = new Set();
     const neutralBonds = new Set();
     let bonds0;
-    const ammonium = /^NH4(Cl|Br|I|F)$/.test(canonical) && parts.length === 6 &&
+    const ammoniumSalt = /^NH4(Cl|Br|I|F)$/.test(canonical) && parts.length === 6 &&
       zs[0] === 7 && zs[1] === 1 && zs[2] === 1 && zs[3] === 1 && zs[4] === 1;
+    const ammoniumIon = canonical === 'NH4' && parts.length === 5 &&
+      zs[0] === 7 && zs[1] === 1 && zs[2] === 1 && zs[3] === 1 && zs[4] === 1;
+    const ammonium = ammoniumSalt || ammoniumIon;
+    // HeH+ is the only covalent bond a noble gas can keep, and only while it
+    // is ionised. Give helium one temporary valence slot for this curated ion.
+    const heliumHydride = parts.length === 2 &&
+      ((zs[0] === 2 && zs[1] === 1) || (zs[0] === 1 && zs[1] === 2));
+    const heliumIndex = zs.indexOf(2);
     if (ammonium) {
-      valences[0] = 4; // four N–H bonds; the chloride contact is a network link
+      valences[0] = 4; // four N–H bonds; the halide contact is a network link
       bonds0 = new Map();
       for (let i = 1; i <= 4; i++) {
         bonds0.set('0:' + i, 1);
@@ -1397,8 +1411,13 @@
         // N–H link. The ionic contact below transfers one electron exactly.
         neutralBonds.add('0:' + i);
       }
-      bonds0.set('0:5', 1);
-      ionicBonds.add('0:5');
+      if (ammoniumSalt) {
+        bonds0.set('0:5', 1);
+        ionicBonds.add('0:5');
+      }
+    } else if (heliumHydride) {
+      valences[heliumIndex] = 1;
+      bonds0 = new Map([['0:1', 1]]);
     } else {
       bonds0 = buildTopology(valences, zs);
     }
@@ -1519,6 +1538,12 @@
         const p = this.add(new Particle(part.z, ox + pos[i].x, oy + pos[i].y, temp));
         if (productPhase) p.phase = productPhase;
         if (ammonium && i === 0) p.valence = 4;
+        if (heliumHydride && i === heliumIndex) p.valence = 1;
+        // HeH+ needs the helium to already be ionised when the bond forms;
+        // neutral helium has zero valence and formBond would reject it.
+        if (opts.preChargeZ && p.z === opts.preChargeZ && Number.isFinite(opts.preCharge)) {
+          p.charge = opts.preCharge;
+        }
         p.flash = 0.5;
         p.reactCooldown = 0.6;
         made.push(p);

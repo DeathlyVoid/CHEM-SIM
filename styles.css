@@ -76,7 +76,8 @@ select,.search,input[type=number]{width:100%;background:#0b1310;border:1px solid
 select:focus,.search:focus,input[type=number]:focus{border-color:var(--accent)}
 .chk{display:block;color:var(--dim);padding:3px 0;cursor:pointer}
 .chk input{accent-color:var(--accent);margin-right:6px}
-.viewbtns{display:flex;gap:4px}
+.viewbtns{display:flex;flex-wrap:wrap;gap:4px}
+.viewbtns .btn.small{min-width:0;white-space:nowrap}
 .hintbox{margin-top:10px;color:var(--dim);font-size:10px;line-height:1.6;border-left:2px solid var(--line);padding-left:8px}
 .hintbox b{color:var(--amber)}
 .charge-label{margin-top:10px;margin-bottom:0}
@@ -186,7 +187,17 @@ select:focus,.search:focus,input[type=number]:focus{border-color:var(--accent)}
 /* toast */
 #toast{position:fixed;bottom:48px;left:50%;transform:translateX(-50%);background:#10241a;border:1px solid var(--accent);color:var(--accent);padding:7px 14px;border-radius:4px;z-index:30;font-size:11px;box-shadow:0 0 16px #000}
 
+/* A narrow window should give the simulation more room instead of spending
+   half the viewport on the reference panel. Quick hints stay in ? help. */
+@media (max-width:1200px){
+  #app{grid-template-columns:160px 1fr min(var(--rightw, 420px), 40vw) 6px}
+  #toolbar .hintbox,#spawn-config .hintbox,#rightpanel .legend{display:none}
+}
 @media (max-width:1100px){
-  #app{grid-template-columns:170px 1fr min(var(--rightw, 500px), 50vw) 6px}
-  #rightpanel .legend{display:none}
+  #app{grid-template-columns:150px 1fr min(var(--rightw, 380px), 38vw) 6px}
+}
+@media (max-height:760px){
+  .hintbox{display:none}
+  .mt{margin-top:10px}
+  #rightpanel .compound-index{max-height:120px}
 }

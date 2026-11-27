@@ -435,6 +435,18 @@
   // formulaOf() writes a few compositions in Hill order. Ions have their own
   // conventional spelling, so map only the display label, never lookup keys.
   const ION_ALIASES = { HO:'OH', HHe:'HeH' };
+  // Commands are typed in lowercase far more often than in textbook case, but
+  // greedy symbol normalisation turns "nh4+" into Nh4+ (nihonium). Resolve known
+  // ions first so the conventional spelling survives the lowercase command.
+  const LOWERCASE_ION_TEXT = Object.create(null);
+  Object.keys(ION_NAMES).forEach(function (key) {
+    const colon = key.lastIndexOf(':');
+    const formula = key.slice(0, colon);
+    const suffix = key.slice(colon + 1).match(/^([+-])(\d+)?$/);
+    if (!suffix) return;
+    const text = suffix[2] ? formula + '^' + suffix[2] + suffix[1] : formula + suffix[1];
+    LOWERCASE_ION_TEXT[text.toLowerCase()] = text;
+  });
 
   function formulaChargeSuffix(q) {
     const n = Math.round(q);
@@ -887,7 +899,9 @@
       text = iso[3].trim();
     }
     if (massNumber != null && (!Number.isInteger(massNumber) || massNumber < 1 || massNumber > 294)) return null;
-    if (!/[A-Z]/.test(text)) text = normalizeFormulaCase(text);
+    if (!/[A-Z]/.test(text)) {
+      text = LOWERCASE_ION_TEXT[text] || normalizeFormulaCase(text);
+    }
 
     let formulaText = text, charge = 0;
     let m = text.match(/^(.*?)\^(\d+)([+-])$/);
