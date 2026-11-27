@@ -111,7 +111,8 @@
 
   UI.DEFAULT_SETTINGS = {
     theme: 'green', units: 'K', ripples: true, grid: true, glow: true, forceStrength: 1,
-    forceMultiplier: 1, thirdBody: true, autoPause: false, confirmClear: true, maxAtoms: 3500,
+    forceMultiplier: 1, nuclearEnabled: true, radiation: true, isotopeLabels: true,
+    thirdBody: true, autoPause: false, confirmClear: true, maxAtoms: 3500,
     timeScale: 1, medium: 'air', mediumTemp: 293,
     keys: { select:'v', move:'m', force:'f', drop:'d', heat:'h', cold:'c',
             track:'t', zoomIn:'+', zoomOut:'-', pan:'Space' }
@@ -164,7 +165,8 @@
       ? num(saved.timeScale, 1) : 1;
     if (!['green','cyan','amber','rose'].includes(saved.theme)) saved.theme = defaults.theme;
     if (!['K','C','F'].includes(saved.units)) saved.units = defaults.units;
-    ['ripples','grid','glow','thirdBody','autoPause','confirmClear'].forEach(function (k) {
+    ['ripples','grid','glow','nuclearEnabled','radiation','isotopeLabels',
+     'thirdBody','autoPause','confirmClear'].forEach(function (k) {
       saved[k] = typeof saved[k] === 'boolean' ? saved[k] : defaults[k];
     });
     this.state.settings = saved;
@@ -190,6 +192,9 @@
     $('set-ripples').checked = s.ripples !== false;
     $('set-grid').checked = s.grid !== false;
     $('set-glow').checked = s.glow !== false;
+    if ($('set-nuclear')) $('set-nuclear').checked = s.nuclearEnabled !== false;
+    if ($('set-radiation')) $('set-radiation').checked = s.radiation !== false;
+    if ($('set-isotopes')) $('set-isotopes').checked = s.isotopeLabels !== false;
     $('set-thirdbody').checked = s.thirdBody !== false;
     $('set-autopause').checked = !!s.autoPause;
     $('set-clearconfirm').checked = s.confirmClear !== false;
@@ -200,6 +205,7 @@
       $('set-cap-val').textContent = s.maxAtoms.toLocaleString();
     }
     this.world.thirdBody = s.thirdBody !== false;
+    this.world.nuclearEnabled = s.nuclearEnabled !== false;
     $('set-force').value = Math.round(s.forceStrength * 100);
     $('set-force-val').textContent = s.forceStrength.toFixed(1) + '×';
     if ($('force-mult-val')) $('force-mult-val').textContent = '×' + (s.forceMultiplier || 1);
@@ -397,6 +403,8 @@
   UI.prototype.selectCompound = function (formula) {
     if (!formula || !E.COMPOUND_CATALOGUE[formula]) return;
     this.state.spawn.formula = formula;
+    this.state.spawn.species = null;
+    if ($('spawn-species')) $('spawn-species').value = '';
     this.elButtons.forEach(function (b) { b.classList.remove('selected'); });
     this.updateSpawnUI();
     this.renderCompoundIndex();
@@ -468,6 +476,8 @@
     if (!e) return;
     this.state.spawn.z = z;
     this.state.spawn.formula = null;
+    this.state.spawn.species = null;
+    if ($('spawn-species')) $('spawn-species').value = '';
     $('spawn-element').textContent = e.symbol;
     $('spawn-element').style.color = e.color;
     this.elButtons.forEach(function (b) {
@@ -514,13 +524,30 @@
     $('spawn-count').value = s.count;
     $('spawn-count-val').textContent = s.count;
     $('spawn-arrange').value = s.arrange;
-    if (s.formula) {
+    if (s.species) {
+      const parsed = E.parseSpecies(s.species);
+      $('spawn-element').textContent = s.species.replace('-', '−');
+      $('spawn-element').style.color = parsed && parsed.isotope ? '#b7d7c6' : 'var(--amber)';
+      if ($('spawn-species-note')) {
+        if (parsed && parsed.isotope) {
+          $('spawn-species-note').textContent = E.isotopeDescription(
+            parsed.parts[0].z, parsed.massNumber, parsed.isomer);
+        } else if (parsed) {
+          const d = E.describeMolecule(parsed.parts, parsed.charge);
+          $('spawn-species-note').textContent = d ? d.name + ' · neutral formula stays ' + d.formula : '';
+        } else $('spawn-species-note').textContent = '';
+      }
+      const base = parsed ? E.byZ.get(parsed.parts[0].z) : E.byZ.get(s.z);
+      this.updateDetail(base);
+    } else if (s.formula) {
       $('spawn-element').textContent = s.formula;
       $('spawn-element').style.color = 'var(--amber)';
+      if ($('spawn-species-note')) $('spawn-species-note').textContent = 'Leaves formulas neutral; charge is display metadata.';
       this.updateCompoundDetail(s.formula);
     } else {
       $('spawn-element').textContent = E.byZ.get(s.z).symbol;
       $('spawn-element').style.color = E.byZ.get(s.z).color;
+      if ($('spawn-species-note')) $('spawn-species-note').textContent = 'Leaves formulas neutral; charge is display metadata.';
       this.updateDetail(E.byZ.get(s.z));
     }
   };
@@ -539,7 +566,10 @@
     return clamp((boil || 2000) + 120, 1, 6000);
   };
   UI.prototype.spawnPhaseTemp = function (phase) {
-    return this.phaseTempFor(phase, this.state.spawn.formula, this.state.spawn.z);
+    const s = this.state.spawn;
+    const sp = s.species ? E.parseSpecies(s.species) : null;
+    if (!sp) return this.phaseTempFor(phase, s.formula, s.z);
+    return this.phaseTempFor(phase, E.describeMolecule(sp.parts).formula, sp.parts[0].z);
   };
 
   UI.prototype.updateCompoundDetail = function (formula) {
@@ -640,8 +670,16 @@
     const netQ = selSig.reduce(function (t, p) { return t + p.charge; }, 0);
     const stab = selSig.some(function (p) { return p.stability === 'unstable'; }) ? 'unstable' :
                  selSig.some(function (p) { return p.stability === 'excited'; }) ? 'excited' : 'stable';
+    const isotopeCounts = {};
+    selSig.forEach(function (p) {
+      if (!p.isotopeExplicit) return;
+      const label = E.isotopeLabel(p.z, p.massNumber, p.isomer);
+      isotopeCounts[label] = (isotopeCounts[label] || 0) + 1;
+    });
+    const isoKeys = Object.keys(isotopeCounts);
+    const isoSig = isoKeys.map(function (k) { return k + '×' + isotopeCounts[k]; }).join(',');
     const sig = s.count + '|' + Math.round(s.temp) + '|' + netQ.toFixed(1) + '|' + stab + '|' +
-                Object.keys(s.masses).join(',');
+                Object.keys(s.masses).join(',') + '|' + isoSig;
     if (!force && sig === this.lastInspectorSig) return;
     this.lastInspectorSig = sig;
     $('insp-controls').classList.toggle('hidden', s.count === 0);
@@ -653,6 +691,7 @@
       return E.byZ.get(+z).symbol + '×' + s.masses[z];
     }).join('  ');
     const sel = this.world.selected();
+    const firstIso = sel.find(function (p) { return p.isotopeExplicit; });
     let plus = 0, minus = 0, neutral = 0;
     const bonds = { ionic: 0, 'polar covalent': 0, covalent: 0, metallic: 0 };
     sel.forEach(function (p) {
@@ -673,6 +712,13 @@
       'charges: <b>+' + plus + ' / −' + minus + ' / ' + neutral + ' neutral</b> · net <b>' +
         (netQ > 0 ? '+' : '') + netQ.toFixed(1) + '</b><br>' +
       'stability: <b class="stab-' + stab + '">' + stab.toUpperCase() + '</b><br>' +
+      (isoKeys.length
+        ? 'isotopes: <b>' + isoKeys.map(function (k) {
+            return k + '×' + isotopeCounts[k];
+          }).join(' · ') + '</b><br>' +
+          (firstIso ? '<span class="dim">' + E.isotopeDescription(
+            firstIso.z, firstIso.massNumber, firstIso.isomer) + '</span><br>' : '')
+        : '') +
       'bonds: ionic ' + bonds.ionic + ' · polar ' + bonds['polar covalent'] +
       ' · covalent ' + bonds.covalent + ' · metallic ' + bonds.metallic + '<br>' +
       '<span class="dim">' + comp + '</span>';
@@ -751,6 +797,25 @@
     $('opt-walls').addEventListener('change', function () { self.world.walls = this.checked; });
     $('opt-ambient').addEventListener('change', function () { self.world.ambientCooling = this.checked; });
 
+    if ($('spawn-species')) {
+      $('spawn-species').addEventListener('change', function () {
+        const value = this.value;
+        const parsed = value ? E.parseSpecies(value) : null;
+        if (value && !parsed) {
+          self.toast('unrecognised species — try H+, OH- or ^14C');
+          this.value = '';
+          return;
+        }
+        s.spawn.species = value || null;
+        if (parsed) {
+          s.spawn.formula = null;
+          if (parsed.parts.length === 1) s.spawn.z = parsed.parts[0].z;
+          self.elButtons.forEach(function (b) { b.classList.remove('selected'); });
+        }
+        self.updateSpawnUI();
+        self.renderCompoundIndex();
+      });
+    }
     $('spawn-state').addEventListener('change', function () {
       s.spawn.state = this.value;
       if (this.value !== 'auto') {
@@ -771,7 +836,7 @@
       const made = self.tools.spawnAt(0, 0);
       // spawnAt already toasts when a tiny brush or the particle cap blocks it.
       if (!made.length) return;
-      const label = s.spawn.formula || E.byZ.get(s.spawn.z).symbol;
+      const label = s.spawn.species || s.spawn.formula || E.byZ.get(s.spawn.z).symbol;
       self.toast('spawned ' + made.length + ' atoms of ' + label);
     });
 
@@ -824,11 +889,14 @@
       self.syncMediumUI(); self.updateSpawnUI(); self.refreshInspector(true); self.renderCompoundIndex();
     });
     [['set-ripples', 'ripples'], ['set-grid', 'grid'], ['set-glow', 'glow'],
-     ['set-thirdbody', 'thirdBody'], ['set-autopause', 'autoPause'],
-     ['set-clearconfirm', 'confirmClear']].forEach(function (pair) {
+     ['set-nuclear', 'nuclearEnabled'], ['set-radiation', 'radiation'],
+     ['set-isotopes', 'isotopeLabels'], ['set-thirdbody', 'thirdBody'],
+     ['set-autopause', 'autoPause'], ['set-clearconfirm', 'confirmClear']].forEach(function (pair) {
+      if (!$(pair[0])) return;
       $(pair[0]).addEventListener('change', function () {
         s.settings[pair[1]] = this.checked;
         if (pair[1] === 'thirdBody') self.world.thirdBody = this.checked;
+        if (pair[1] === 'nuclearEnabled') self.world.nuclearEnabled = this.checked;
         self.saveSettings();
       });
     });
@@ -968,7 +1036,8 @@
       return;
     }
     const mol = this.world.moleculeOf(p);
-    const desc = E.describeMolecule(mol);
+    const netQ = mol.reduce(function (t, q) { return t + q.charge; }, 0);
+    const desc = E.describeMolecule(mol, netQ);
     if (mol.length > 1 && desc && this.lastHoverFormula !== desc.formula) {
       this.lastHoverFormula = desc.formula;
       this.discover(desc.formula, desc.name);
@@ -990,15 +1059,16 @@
     }
     const mol = this.world.moleculeOf(p);
     // Recompute every frame: a reaction can change the group's formula while
-    // the pointer stays perfectly still.
-    const desc = E.describeMolecule(mol);
-    this.state.hoverCompound = desc;
+    // the pointer stays perfectly still. Charge is display metadata; the
+    // neutral formula is still the catalogue/discovery key.
     let netQ = 0, stab = 'stable';
     mol.forEach(function (q) {
       netQ += q.charge;
       if (q.stability === 'unstable') stab = 'unstable';
       else if (q.stability === 'excited' && stab !== 'unstable') stab = 'excited';
     });
+    const desc = E.describeMolecule(mol, netQ);
+    this.state.hoverCompound = desc;
     const qLabel = Math.abs(netQ) < 0.05 ? 'neutral' : (netQ > 0 ? '+' : '−') + Math.abs(netQ).toFixed(1);
     let stabLabel = '<span class="stab-' + stab + '">' + stab.toUpperCase() + '</span>';
     // Reactive metals report whether they are an exposed surface atom (which
@@ -1019,6 +1089,13 @@
       let ph = 'solid';
       if (phases.gas > phases.liquid && phases.gas > phases.solid) ph = 'gas';
       else if (phases.liquid > phases.solid) ph = 'liquid';
+      const isoLabels = mol.filter(function (q) { return q.isotopeExplicit; }).map(function (q) {
+        return E.isotopeLabel(q.z, q.massNumber, q.isomer);
+      });
+      const isoLine = isoLabels.length
+        ? '<br><span class="dim">isotopes ' + isoLabels.slice(0, 4).join(' · ') +
+          (isoLabels.length > 4 ? ' +' + (isoLabels.length - 4) : '') + '</span>'
+        : '';
       const bulk = desc.type === 'metallic' || desc.type === 'element';
       const kind = bulk
         ? (desc.type === 'metallic' ? 'metallic solid' : 'elemental solid')
@@ -1026,18 +1103,27 @@
       const typeCol = E.bondColor(desc.type === 'compound' ? 'polar covalent' : desc.type);
       const heading = bulk
         ? '<b style="color:' + typeCol + '">' + desc.name + '</b>'
-        : '<b style="color:' + typeCol + '">' + desc.formula + '</b>  <b>' + desc.name + '</b>';
+        : '<b style="color:' + typeCol + '">' + (desc.displayFormula || desc.formula) +
+          '</b>  <b>' + desc.name + '</b>';
       tip.innerHTML = heading + '<br>' +
         '<span class="dim">' + (bulk ? '' : parts + ' · ') + mol.length + ' atoms · ' +
         kind + ' · ' + ph + ' · <b>' + this.temp(temp) + '</b></span><br>' +
         '<span class="dim">net charge <b>' + qLabel + '</b> · state ' + stabLabel + '</span>' +
+        isoLine +
         (!bulk && desc.formula && E.COMPOUND_CATALOGUE[desc.formula]
           ? '<br>' + this.compoundThermoLine(desc.formula) : '');
     } else {
-      tip.innerHTML = '<b style="color:' + e.color + '">' + e.symbol + '</b> ' + e.name +
-        ' · Z' + e.z + ' · ' + p.phase + ' · <b>' + this.temp(p.temp) + '</b><br>' +
+      const ion = Math.abs(p.charge) >= 0.95 && Number.isInteger(Math.round(p.charge))
+        ? E.describeMolecule([p], Math.round(p.charge)) : null;
+      tip.innerHTML = '<b style="color:' + e.color + '">' + e.symbol + '</b> ' +
+        (ion ? ion.displayFormula : e.name) + ' · Z' + e.z + ' · ' + p.phase + ' · <b>' +
+        this.temp(p.temp) + '</b><br>' +
         '<span class="dim">charge <b>' + (p.charge > 0.05 ? '+' : '') + p.charge.toFixed(1) +
-        '</b> · state ' + stabLabel + '</span>';
+        '</b> · state ' + stabLabel + '</span>' +
+        (ion ? '<br><span class="dim">' + ion.name + '</span>' : '') +
+        (p.isotopeExplicit
+          ? '<br><span class="dim">' + E.isotopeDescription(p.z, p.massNumber, p.isomer) + '</span>'
+          : '');
     }
     const stage = $('stage');
     const rect = stage ? stage.getBoundingClientRect() : { width: window.innerWidth, height: window.innerHeight };
@@ -1120,6 +1206,7 @@
       camera: { x: this.camera.x, y: this.camera.y, zoom: this.camera.zoom },
       spawn: {
         z: this.state.spawn.z, formula: this.state.spawn.formula,
+        species: this.state.spawn.species,
         state: this.state.spawn.state, temp: this.state.spawn.temp,
         count: this.state.spawn.count, arrange: this.state.spawn.arrange
       },
@@ -1127,7 +1214,10 @@
         timeScale: this.state.timeScale,
         forceStrength: this.state.settings.forceStrength,
         forceMultiplier: this.state.settings.forceMultiplier,
-        maxAtoms: this.state.settings.maxAtoms
+        maxAtoms: this.state.settings.maxAtoms,
+        nuclearEnabled: this.state.settings.nuclearEnabled,
+        radiation: this.state.settings.radiation,
+        isotopeLabels: this.state.settings.isotopeLabels
       },
       discoveries: this.discovered
     };
@@ -1156,7 +1246,12 @@
         radius: finite(a.radius, 0), valence: finite(a.valence, a.valence),
         unstable: !!a.unstable, stability: a.stability || 'stable',
         surface: a.surface == null ? true : !!a.surface,
-        passivated: !!a.passivated, shielded: !!a.shielded
+        passivated: !!a.passivated, shielded: !!a.shielded,
+        massNumber: Number.isInteger(a.massNumber)
+          ? clamp(a.massNumber, 1, 294) : E.commonMassNumber(a.z),
+        isomer: typeof a.isomer === 'string' && /^m?$/.test(a.isomer) ? a.isomer : '',
+        isotopeExplicit: !!a.isotopeExplicit,
+        nuclearTimer: finite(a.nuclearTimer, -1)
       });
     });
     const bonds = [];
@@ -1180,6 +1275,8 @@
     const cam = src.camera || {};
     const sp = src.spawn || {};
     const set = src.settings || {};
+    const species = typeof sp.species === 'string' && sp.species.length <= 24 &&
+      E.parseSpecies(sp.species) ? sp.species : null;
     return {
       version: UI.SAVE_VERSION,
       name: String(src.name || 'save').slice(0, 40),
@@ -1192,8 +1289,17 @@
         x: finite(cam.x, 0), y: finite(cam.y, 0),
         zoom: clamp(finite(cam.zoom, 1.1), this.camera.min, this.camera.max)
       },
-      spawn: sp,
-      settings: set,
+      spawn: {
+        z: sp.z, formula: sp.formula, species: species,
+        state: sp.state, temp: sp.temp, count: sp.count, arrange: sp.arrange
+      },
+      settings: {
+        timeScale: set.timeScale, forceStrength: set.forceStrength,
+        forceMultiplier: set.forceMultiplier, maxAtoms: set.maxAtoms,
+        nuclearEnabled: typeof set.nuclearEnabled === 'boolean' ? set.nuclearEnabled : null,
+        radiation: typeof set.radiation === 'boolean' ? set.radiation : null,
+        isotopeLabels: typeof set.isotopeLabels === 'boolean' ? set.isotopeLabels : null
+      },
       discoveries: src.discoveries && typeof src.discoveries === 'object' ? src.discoveries : null
     };
   };
@@ -1212,9 +1318,20 @@
       this.state.elapsed = snap.elapsed;
 
       const sp = snap.spawn || {};
-      if (sp.formula && E.COMPOUND_CATALOGUE[sp.formula]) this.state.spawn.formula = sp.formula;
-      else if (Number.isInteger(sp.z) && sp.z >= 1 && sp.z <= E.list.length) {
+      if (sp.species && E.parseSpecies(sp.species)) {
+        const parsed = E.parseSpecies(sp.species);
+        this.state.spawn.species = sp.species;
+        this.state.spawn.formula = null;
+        if (parsed.parts.length === 1) this.state.spawn.z = parsed.parts[0].z;
+        if ($('spawn-species')) $('spawn-species').value = sp.species;
+      } else if (sp.formula && E.COMPOUND_CATALOGUE[sp.formula]) {
+        this.state.spawn.species = null;
+        this.state.spawn.formula = sp.formula;
+        if ($('spawn-species')) $('spawn-species').value = '';
+      } else if (Number.isInteger(sp.z) && sp.z >= 1 && sp.z <= E.list.length) {
+        this.state.spawn.species = null;
         this.state.spawn.formula = null; this.state.spawn.z = sp.z;
+        if ($('spawn-species')) $('spawn-species').value = '';
       }
       if (sp.state) this.state.spawn.state = sp.state;
       const count = Number(sp.count);
@@ -1235,6 +1352,9 @@
         this.state.settings.maxAtoms = next;
         if (this.world.cap !== next) this.world.setCap(next);
       }
+      ['nuclearEnabled', 'radiation', 'isotopeLabels'].forEach(function (k) {
+        if (typeof set[k] === 'boolean') self.state.settings[k] = set[k];
+      });
       if (snap.discoveries) {
         Object.keys(snap.discoveries).forEach(function (f) {
           const d = snap.discoveries[f];
@@ -1531,16 +1651,18 @@
     switch (cmd) {
       case 'help':
         $('help-overlay').classList.remove('hidden');
-        this.toast('commands: spawn · compound · heat · charge · medium · timescale · track · zoom · save · load');
+        this.toast('commands: spawn · compound · decay · heat · charge · medium · timescale · track · zoom · save · load');
         break;
       case 'spawn': {
-        const parsed = parseFormula(a[0] || '');
-        if (!parsed) { this.toast('unknown formula — try: spawn h2o 400 12'); break; }
-        const requestedAtoms = parsed.reduce(function (sum, f) { return sum + f.n; }, 0);
+        const species = E.parseSpecies(a[0] || '');
+        const useSpecies = !!(species && (species.ion || species.isotope));
+        const parsed = useSpecies ? species.parts : parseFormula(a[0] || '');
+        if (!parsed) { this.toast('unknown formula — try: spawn h2o 400 12 or spawn ^14c 20'); break; }
+        const requestedAtoms = parsed.reduce(function (sum, f) { return sum + (f.n || 1); }, 0);
         if (requestedAtoms > world.cap) { this.toast('particle cap reached (' + world.cap + ')'); break; }
         const flat = [];
         parsed.forEach(function (f) { for (let k = 0; k < f.n; k++) flat.push({ z: f.z }); });
-        const canonical = E.describeMolecule(flat).formula;
+        const canonical = useSpecies ? species.formula : E.describeMolecule(flat).formula;
         let phase = null, temp = NaN, count = NaN, arrange = 'cluster';
         let idx = 1;
         const PHASES = ['solid','liquid','gas','auto'];
@@ -1564,14 +1686,17 @@
         if (phase && phase !== 'auto' && !tempGiven) {
           t = this.phaseTempFor(phase, canonical, flat[0].z);
         }
-        const made = world.spawnMolecule(canonical, { count: count, x: 0, y: 0, temp: t,
-                                                      arrange: arrange, radius: this.state.brushRadius });
-        if (made.length && E.COMPOUND_CATALOGUE[canonical]) {
+        const opts = { count: count, x: 0, y: 0, temp: t,
+                       arrange: arrange, radius: this.state.brushRadius };
+        const made = useSpecies ? world.spawnSpecies(a[0], opts)
+                                : world.spawnMolecule(canonical, opts);
+        if (!useSpecies && made.length && E.COMPOUND_CATALOGUE[canonical]) {
           this.discover(canonical, E.COMPOUND_CATALOGUE[canonical]);
           this.completeQuest();
         }
+        const label = useSpecies ? a[0].replace('-', '−') : canonical;
         this.toast(made.length
-          ? 'spawned ' + made.length + ' atoms of ' + canonical
+          ? 'spawned ' + made.length + ' atoms of ' + label
           : 'no atoms spawned · brush too small or cap reached');
         this.refreshInspector(true);
         break;
@@ -1733,6 +1858,15 @@
         const target = a[0] === 'off' ? null : (s.hovered || world.selected()[0] || s.tracked);
         if (s.tracked === target || (!target && !s.tracked)) self.tools.hooks.onTrack(null);
         else self.tools.hooks.onTrack(target);
+        break;
+      }
+      case 'decay': case 'nuclear': {
+        const v = (a[0] || '').toLowerCase();
+        if (v !== 'on' && v !== 'off') { this.toast('usage: decay on|off'); break; }
+        this.state.settings.nuclearEnabled = v === 'on';
+        this.world.nuclearEnabled = v === 'on';
+        this.applySettings(); this.saveSettings();
+        this.toast('nuclear decay ' + v + ' · only explicit isotopes decay');
         break;
       }
       case 'pause': this.togglePause(); break;

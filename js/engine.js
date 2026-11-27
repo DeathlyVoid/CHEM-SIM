@@ -41,6 +41,23 @@
   const BOND_GRACE = 0.75;
   const NOBLE_Z = new Set([2, 10, 18, 36, 54, 86, 118]);
   function isNoble(p) { return !!(p && NOBLE_Z.has(p.z)); }
+  // Nuclear events are visual-only tracers. They are deliberately separate from
+  // the chemistry particle list: an alpha is not an atom that can bond, and a
+  // gamma ray is not matter. Keeping them capped also bounds memory at high time
+  // scales where a decay chain would otherwise emit thousands of glyphs.
+  const MAX_RADIATION = 180;
+  const RADIATION_LIFE = { alpha:0.95, 'beta-':0.8, 'beta+':0.8, gamma:0.42, ec:0.55 };
+  function exponentialWait(halfLife) {
+    if (!Number.isFinite(halfLife) || halfLife <= 0) return Infinity;
+    return -Math.log(1 - Math.random()) * halfLife / Math.LN2;
+  }
+  // Charge carried away by each emission. Daughter atoms receive the opposite
+  // delta, so parent charge + daughter change + radiation charge is conserved.
+  const NUCLEAR_EMISSION = {
+    alpha: { charge:2, nucleons:4 }, 'beta-': { charge:-1, nucleons:0 },
+    'beta+': { charge:1, nucleons:0 }, gamma: { charge:0, nucleons:0 },
+    ec: { charge:0, nucleons:0 }
+  };
   // Noble / chemically inert metals do not form ordinary chemical bonds in a
   // sandbox at ordinary conditions. Gold is the classic example: it refuses to
   // oxidise or react, so it must never appear in an "oxide" or a mixed alloy.
@@ -377,7 +394,7 @@
 
   /* ---------------- Particle ---------------- */
   let NEXT_ID = 1;
-  function Particle(z, x, y, temp) {
+  function Particle(z, x, y, temp, massNumber, isomer) {
     const e = E.byZ.get(z) || E.byZ.get(1);
     this.id = NEXT_ID++;
     // A reaction scan can still hold a reference to an atom removed earlier in
@@ -414,7 +431,46 @@
     this.surface = true;     // exposed to gas or empty space (few metal neighbours)
     this.passivated = false; // already carries a protective oxide film
     this.shielded = false;   // sits beneath a passivating film (low-T bulk blocked)
+    // Nuclear identity. The neutral element still drives all chemistry; these
+    // fields only drive isotope labels, decay timing and radiation events.
+    this.massNumber = Number.isInteger(massNumber)
+      ? clamp(massNumber, 1, 294) : E.commonMassNumber(this.z);
+    this.isomer = isomer || '';
+    this.isotopeExplicit = massNumber != null || !!isomer;
+    this.nuclearHalfLife = Infinity;
+    this.nuclearTimer = Infinity;
+    this.resetNuclearClock();
   }
+  Particle.prototype.resetNuclearClock = function () {
+    // Ordinary chemical atoms are stable for the sandbox's chemistry rules.
+    // Only an explicitly spawned isotope (or a daughter of one) runs a nuclear
+    // clock, so heating iron, uranium or actinium never silently changes the
+    // element balance of a chemistry experiment.
+    if (!this.isotopeExplicit) {
+      this.nuclearHalfLife = Infinity;
+      this.nuclearTimer = Infinity;
+      return;
+    }
+    const info = E.isotopeInfo(this.z, this.massNumber, this.isomer);
+    this.nuclearHalfLife = info ? info.demoHalfLife : Infinity;
+    this.nuclearTimer = info ? exponentialWait(info.demoHalfLife) : Infinity;
+  };
+  // Transmutation happens in place so selection, tracking and camera state stay
+  // attached to the atom. Every element-derived field is rebuilt from the new Z.
+  Particle.prototype.setIsotope = function (z, a, isomer, explicit) {
+    this.z = E.byZ.get(z) ? z : this.z;
+    this.massNumber = Number.isInteger(a) ? clamp(a, 1, 294) : E.commonMassNumber(this.z);
+    this.isomer = isomer || '';
+    this.isotopeExplicit = explicit !== false;
+    const e = E.byZ.get(this.z);
+    this.radius = clamp(3.2 + e.period * 0.9 - e.group * 0.06, 3, 9);
+    this.mass = Math.sqrt(e.mass);
+    this.valence = e.valence == null ? 0 : e.valence;
+    this.en = e.en == null ? 1.3 : e.en;
+    this._metal = E.isMetal(e);
+    this.phase = E.phaseAt(this.z, this.temp);
+    this.resetNuclearClock();
+  };
   Particle.prototype.clone = function () {
     const p = new Particle(this.z, this.x, this.y, this.temp);
     p.vx = this.vx; p.vy = this.vy;
@@ -424,6 +480,11 @@
     p.en = this.en;
     p.unstable = this.unstable; p.decayAt = this.decayAt; p.stability = this.stability;
     p.surface = this.surface; p.passivated = this.passivated; p.shielded = this.shielded;
+    p.massNumber = this.massNumber; p.isomer = this.isomer;
+    p.isotopeExplicit = this.isotopeExplicit;
+    // A copy is a fresh atom: keep the isotope, restart its private clock. Two
+    // pasted 14C atoms decaying on the same frame would look like a bug.
+    p.resetNuclearClock();
     p.selected = true;
     return p;
   };
@@ -453,6 +514,8 @@
     this.mediumTimer = 0;
     this.rippleRadius = 70; // world units; renderer updates it from camera zoom
     this.thirdBody = true; // realistic termolecular stabilisation (UI can relax it)
+    this.nuclearEnabled = true; // UI setting; chemistry stays unchanged when off
+    this.radiation = []; // visual tracers only · never saved or counted as atoms
     this.setMedium('vacuum');
   }
 
@@ -905,7 +968,7 @@
     const temp = opts.temp == null ? 293 : opts.temp;
     const arrange = opts.arrange || 'cluster';
     const e = E.byZ.get(z);
-    const probe = new Particle(z, 0, 0, temp);
+    const probe = new Particle(z, 0, 0, temp, opts.massNumber, opts.isomer);
     const r = probe.radius;
     const out = [];
     const room = this.cap - this.particles.length;
@@ -952,11 +1015,54 @@
         const a = i * 2.399963229728653;
         px = x + Math.cos(a) * rad; py = y + Math.sin(a) * rad;
       }
-      const p = this.add(new Particle(z, px, py, temp));
+      const p = this.add(new Particle(z, px, py, temp, opts.massNumber, opts.isomer));
       p.vx = vx; p.vy = vy;
+      if (Number.isFinite(opts.charge)) p.charge = opts.charge;
       out.push(p);
     }
     return out;
+  };
+
+  // Ion/isotope spawn syntax. The parser returns a NEUTRAL formula plus display
+  // metadata, so compounds, discoveries and reactions never see a fake formula
+  // like "OH-". A full charge is placed on one representative atom; the hover
+  // readout uses the group's net charge for the chemical name.
+  World.prototype.spawnSpecies = function (species, opts) {
+    const sp = E.parseSpecies(species);
+    if (!sp || !sp.parts.length) return [];
+    opts = opts || {};
+    if (sp.parts.length === 1) {
+      return this.spawn({
+        z: sp.parts[0].z, count: opts.count, x: opts.x, y: opts.y, temp: opts.temp,
+        arrange: opts.arrange, radius: opts.radius, charge: sp.charge,
+        massNumber: sp.massNumber, isomer: sp.isomer
+      });
+    }
+    const neutral = E.describeMolecule(sp.parts).formula;
+    const made = this.spawnMolecule(neutral, opts);
+    if (!made.length) return made;
+    // Apply the isotope to the first atom of that element in each copy.
+    const firstByZ = new Map();
+    sp.parts.forEach(function (part, i) {
+      if (!firstByZ.has(part.z)) firstByZ.set(part.z, i);
+    });
+    const size = sp.parts.length;
+    for (let c = 0; c < made.length / size; c++) {
+      const group = made.slice(c * size, (c + 1) * size);
+      if (sp.massNumber != null) {
+        const idx = firstByZ.get(sp.parts[0].z);
+        if (idx != null && group[idx]) {
+          group[idx].massNumber = sp.massNumber;
+          group[idx].isomer = sp.isomer;
+          group[idx].isotopeExplicit = true;
+          group[idx].resetNuclearClock();
+        }
+      }
+      // Non-hydrogen centre first: NH4+ lands on N, OH- on O, NO3- on N.
+      let target = group.find(function (p) { return p.z !== 1; }) || group[0];
+      if (target) target.charge += sp.charge;
+    }
+    return made;
   };
 
   // Build a connected bond graph that satisfies the available valence without
@@ -1731,12 +1837,98 @@
     }
   };
 
+  /* ---------------- nuclear decay ---------------- */
+  World.prototype.updateRadiation = function (dt) {
+    const list = this.radiation;
+    if (!list.length) return;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const r = list[i];
+      r.t += dt;
+      r.x += r.vx * dt; r.y += r.vy * dt;
+      if (r.t >= r.life) list.splice(i, 1);
+    }
+  };
+
+  World.prototype.emitRadiation = function (p, mode, label, emitted) {
+    const speed = mode === 'alpha' ? 34 : (mode === 'gamma' ? 130 : 78);
+    const angle = Math.random() * Math.PI * 2;
+    if (this.radiation.length >= MAX_RADIATION) this.radiation.shift();
+    this.radiation.push({
+      x: p.x, y: p.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+      type: mode, label: label || mode, charge: emitted.charge,
+      nucleons: emitted.nucleons, t: 0,
+      life: RADIATION_LIFE[mode] || 0.6
+    });
+  };
+
+  World.prototype.chooseDecay = function (p) {
+    const list = E.isotopeDecays(p.z, p.massNumber, p.isomer);
+    if (!list.length) return null;
+    const roll = Math.random();
+    let acc = 0;
+    for (let i = 0; i < list.length; i++) {
+      acc += list[i].branch;
+      if (roll <= acc) return list[i];
+    }
+    return list[list.length - 1];
+  };
+
+  World.prototype.applyNuclearDecay = function (p, rule) {
+    if (!p || p.removed || !rule) return false;
+    const from = E.isotopeLabel(p.z, p.massNumber, p.isomer);
+    // A nucleus changing element cannot remain inside the old molecule. Break
+    // bonds first so charge transfer is reversed against the ORIGINAL element,
+    // then apply the nuclear charge change to the now-isolated atom.
+    const self = this;
+    p.bonds.slice().forEach(function (q) {
+      if (!q) return;
+      if (q.id < p.id) self.breakBond(q, p); else self.breakBond(p, q);
+    });
+    const emitted = NUCLEAR_EMISSION[rule.mode] || { charge:0, nucleons:0 };
+    p.charge -= emitted.charge; // daughter + emission keeps total charge exact
+    p.setIsotope(rule.to.z, rule.to.a, rule.to.isomer, true);
+    p.flash = 1;
+    p.reactCooldown = Math.max(p.reactCooldown, 0.4);
+    const to = E.isotopeLabel(p.z, p.massNumber, p.isomer);
+    this.emitRadiation(p, rule.mode, rule.radiation, emitted);
+    this.emit(p.x, p.y, rule.radiation + ' decay · ' + from + ' → ' + to,
+              from + '→' + to, E.byZ.get(p.z).name);
+    return true;
+  };
+
+  World.prototype.updateNuclearDecay = function (chemDt) {
+    if (!(chemDt > 0)) return;
+    const ps = this.particles;
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i];
+      if (!p || p.removed || !Number.isFinite(p.nuclearTimer)) continue;
+      p.nuclearTimer -= chemDt;
+      let guard = 0;
+      while (p.nuclearTimer <= 0 && guard < 12 && !p.removed) {
+        const rule = this.chooseDecay(p);
+        if (!rule) { p.nuclearTimer = Infinity; break; }
+        this.applyNuclearDecay(p, rule);
+        p.nuclearTimer += exponentialWait(p.nuclearHalfLife);
+        guard++;
+      }
+      // At a year-per-second a whole chain can finish in one frame. Reseed once
+      // instead of spinning every subsequent frame with a negative timer.
+      if (p.nuclearTimer <= 0 || guard >= 12) {
+        p.nuclearTimer = exponentialWait(p.nuclearHalfLife);
+      }
+    }
+  };
+
   World.prototype.step = function (dt, chemDt) {
     dt = Math.min(dt, 0.05);
     chemDt = chemDt == null ? dt : Math.max(0, Math.min(chemDt, 3.2e8));
     this.time += chemDt;
     this.heatPulse *= Math.pow(0.02, dt);
     this.updateMedium(dt, chemDt);
+    // Radiation uses real frame time so glyphs last the same on screen at every
+    // chemistry speed. Decay uses chemical time and inherits the time selector.
+    this.updateRadiation(dt);
+    if (this.nuclearEnabled !== false) this.updateNuclearDecay(chemDt);
     const ps = this.particles;
     const n = ps.length;
     if (!n) return;
@@ -2507,7 +2699,9 @@
       return { z:p.z, x:p.x, y:p.y, vx:p.vx, vy:p.vy, temp:p.temp, phase:p.phase,
                charge:p.charge, radius:p.radius, valence:p.valence,
                unstable:!!p.unstable, stability:p.stability || 'stable',
-               surface:!!p.surface, passivated:!!p.passivated, shielded:!!p.shielded };
+               surface:!!p.surface, passivated:!!p.passivated, shielded:!!p.shielded,
+               massNumber:p.massNumber, isomer:p.isomer || '',
+               isotopeExplicit:!!p.isotopeExplicit, nuclearTimer:p.nuclearTimer };
     });
     const index = new Map();
     list.forEach(function (p, i) { index.set(p.id, i); });
@@ -2546,7 +2740,9 @@
     const room = Math.max(0, this.cap - (clearFirst ? 0 : this.particles.length));
     const kept = data.atoms.slice(0, room);
     const made = kept.map(function (a) {
-      const p = self.add(new Particle(a.z, a.x + offsetX, a.y + offsetY, a.temp));
+      const savedMass = Number.isInteger(a.massNumber) ? a.massNumber : null;
+      const p = self.add(new Particle(a.z, a.x + offsetX, a.y + offsetY, a.temp,
+                                      savedMass, typeof a.isomer === 'string' ? a.isomer : ''));
       p.vx = a.vx || 0; p.vy = a.vy || 0;
       p.phase = a.phase || E.phaseAt(p.z, p.temp);
       if (a.radius) p.radius = a.radius;
@@ -2555,6 +2751,8 @@
       p.unstable = !!a.unstable; p.stability = a.stability || 'stable';
       p.surface = a.surface == null ? true : !!a.surface;
       p.passivated = !!a.passivated; p.shielded = !!a.shielded;
+      p.isotopeExplicit = a.isotopeExplicit == null ? savedMass != null : !!a.isotopeExplicit;
+      if (Number.isFinite(a.nuclearTimer) && a.nuclearTimer >= 0) p.nuclearTimer = a.nuclearTimer;
       p.reactCooldown = 0.4;
       return p;
     });

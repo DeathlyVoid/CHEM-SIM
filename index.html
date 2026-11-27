@@ -121,6 +121,33 @@
     <div class="panel-title mt">SPAWN <button id="btn-toggle-spawn" class="mini">hide</button></div>
     <div id="spawn-config">
       <div class="row"><span>element</span><b id="spawn-element">H</b></div>
+      <label class="field">ion / isotope preset
+        <select id="spawn-species">
+          <option value="">— use element / compound —</option>
+          <optgroup label="ions">
+            <option value="H+">H+ · proton</option>
+            <option value="OH-">OH− · hydroxide</option>
+            <option value="NH4+">NH4+ · ammonium</option>
+            <option value="HeH+">HeH+ · helium hydride</option>
+            <option value="Fe3+">Fe3+ · iron(III)</option>
+            <option value="O^2-">O2− · oxide</option>
+            <option value="SO4^2-">SO4 2− · sulfate</option>
+          </optgroup>
+          <optgroup label="radioactive isotopes">
+            <option value="^3H">^3H · tritium</option>
+            <option value="^14C">^14C · carbon-14</option>
+            <option value="^40K">^40K · potassium-40</option>
+            <option value="^99mTc">^99mTc · technetium-99m</option>
+            <option value="^137Cs">^137Cs · caesium-137</option>
+            <option value="^210Po">^210Po · polonium-210</option>
+            <option value="^232Th">^232Th · thorium-232</option>
+            <option value="^235U">^235U · uranium-235</option>
+            <option value="^238U">^238U · uranium-238</option>
+            <option value="^239Pu">^239Pu · plutonium-239</option>
+          </optgroup>
+        </select>
+      </label>
+      <div id="spawn-species-note" class="dim">Leaves formulas neutral; charge is display metadata.</div>
       <label class="field">state
         <select id="spawn-state">
           <option value="auto">auto (from temp)</option>
@@ -190,6 +217,9 @@
         <p class="dim">Type <b>help</b> in the bottom bar for the full list. Examples:</p>
         <pre>spawn fe solid 300 60
 spawn h2o 400 40 cloud
+spawn ^14c 20      <span style="color:#638274">// radioactive carbon-14</span>
+spawn oh- 6        <span style="color:#638274">// hydroxide ions</span>
+decay off          <span style="color:#638274">// pause nuclear decay</span>
 heat 800
 state gas
 charge 1          <span style="color:#638274">// charge the selection</span>
@@ -235,6 +265,15 @@ heat 700        <span style="color:#638274">// watch HCl form</span></pre>
         <p class="dim">Neutral noble gases have <b>zero chemical bonds</b>. Try to bond neutral helium and it pushes the other atom away with an <i>antibonding</i> ripple. Ionise it to <b>He +1</b> in a vacuum, then add hydrogen and the famous <b>HeH+</b> ion forms — the only stable helium molecule. In a denser medium a neutral atom steals the proton instead, leaving helium neutral again. Any deliberately unstable state decays quickly with an outward burst, and the tooltip shows it as UNSTABLE while it happens.</p>
         <p class="dim">The <b>noble metals</b> (palladium, silver, platinum, gold and mercury) are chemically inert too: they stay as single atoms and never form oxides, salts or mixed alloys, so you will not see impossible names like “gold oxide”. Ordinary metals such as iron, copper and zinc still form lattices and alloys.</p>
         <p class="dim">The compound index is curated: it only lists formulas whose atoms can form one connected molecule with real oxidation states, so impossible entries such as MnH7, MnF7 or Li2H2 never appear. Charges are capped at the states each element really reaches, and breaking a bond returns exactly the charge that forming it transferred. Reactions conserve every atom exactly, using balanced stoichiometry — excess atoms are left untouched. Reaction heat comes from each reaction's enthalpy (ΔH), split between the products and their neighbours — no reaction receives a free energy bonus, and a freshly separated pair cannot immediately re-bond.</p>
+        <h3>Ions, isotopes &amp; nuclear decay</h3>
+        <p class="dim">The spawn panel has an <b>ion / isotope preset</b> list. Ions such as <b>OH−</b> or <b>NH4+</b> get proper names and charge badges, but their catalogue formula stays neutral (<b>HO</b> and <b>NH4</b>) so compound discovery is not polluted. Fractional partial charges appear only when you hover, select or zoom right in — ordinary atoms stay visually clean.</p>
+        <p class="dim">Radioisotopes such as <b>^14C</b>, <b>^99mTc</b> and <b>^238U</b> are ordinary chemical atoms until you explicitly spawn them. They then follow real daughter chains with α, β−, β+, electron-capture and γ steps. Hover text shows the <b>real half-life</b> and decay path; the wait in the sandbox is compressed so you can actually see it, and the time selector still applies. Isotope labels appear only when hovered, selected or zoomed in. Radiation is a short fading glyph/trail, is capped, and is not matter or part of a save.</p>
+        <p class="dim">Decay breaks old bonds before changing the element, so a transmuting atom leaves its molecule cleanly rather than becoming an impossible five-coordinate centre. Nucleon number and charge are conserved: each daughter atom carries the opposite charge to its emission. Turn nuclear decay off in Settings or with <code>decay off</code>; ordinary elements never decay on their own, so chemical atom conservation stays strict.</p>
+        <pre>spawn h+ 8          <span style="color:#638274">// protons</span>
+spawn so4^2- 4      <span style="color:#638274">// sulfate ions</span>
+spawn ^14c 20       <span style="color:#638274">// carbon-14</span>
+spawn ^238u 6       <span style="color:#638274">// uranium decay chain</span>
+decay off           <span style="color:#638274">// pause nuclear decay only</span></pre>
         <h3>About the model</h3>
         <p class="dim">This is an educational particle model — a deliberately simplified but internally consistent chemistry engine, not quantum mechanics. It cannot predict real reaction pathways, crystal structures, or quantum states, but electronegativity, charge, valence, bond energy, geometry and phase data all drive the simulation.</p>
       </div>
@@ -263,6 +302,9 @@ heat 700        <span style="color:#638274">// watch HCl form</span></pre>
         <label class="chk"><input type="checkbox" id="set-ripples" checked> reaction ripples &amp; labels</label>
         <label class="chk"><input type="checkbox" id="set-grid" checked> background grid</label>
         <label class="chk"><input type="checkbox" id="set-glow" checked> glow effects</label>
+        <label class="chk"><input type="checkbox" id="set-nuclear" checked> nuclear decay of spawned isotopes</label>
+        <label class="chk"><input type="checkbox" id="set-radiation" checked> show radiation tracers</label>
+        <label class="chk"><input type="checkbox" id="set-isotopes" checked> isotope labels when zoomed / hovered</label>
         <label class="chk"><input type="checkbox" id="set-thirdbody" checked> realistic third-body stabilisation</label>
         <label class="chk"><input type="checkbox" id="set-autopause"> pause when the tab is hidden</label>
         <label class="chk"><input type="checkbox" id="set-clearconfirm" checked> ask before clearing the world</label>

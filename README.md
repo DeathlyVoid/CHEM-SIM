@@ -2,7 +2,7 @@
 
 CHEM//SIM is an offline, double-click 2D chemistry sandbox. It is an interactive teaching and experimentation tool built with vanilla JavaScript and classic `<script>` tags: no install, build step, terminal, server, extension, or runtime network access is required. Open `index.html` in a browser and the simulation is ready.
 
-The engine combines particle physics, bond topology, phase behaviour, and a curated chemistry database so users can drop elements, build bonded compounds, apply heat, and watch realistic reaction pathways play out. It is deliberately simplified to a 2D, educational model: the data and reaction rules are grounded in real chemistry, but the physics and rates are approximations rather than a research-grade simulator.
+The engine combines particle physics, bond topology, phase behaviour, and a curated chemistry database so users can drop elements, build bonded compounds, apply heat, and watch realistic reaction pathways play out. It is deliberately simplified to a 2D, educational model: the data and reaction rules are grounded in real chemistry, but the physics and rates are approximations rather than a research-grade simulator. An optional nuclear layer handles explicitly spawned radioisotopes without letting ordinary chemistry spontaneously change elements.
 
 ## Engine capabilities
 
@@ -18,6 +18,8 @@ The engine combines particle physics, bond topology, phase behaviour, and a cura
 - **Thermal particle physics** — velocities, collisions, heat capacity, equipartition, Coulomb and van der Waals forces, bond springs, angular forces, phase changes, third-body stabilisation, and heat diffusion all run locally in the browser.
 - **Global medium presets** — vacuum plus air, water, and oil environments. Vacuum is the cleanest baseline for controlled experiments; the other media add drag, cooling, and background particles.
 - **Honest naming** — common names take priority, followed by Stock names, Greek-prefix covalent names, and metallurgical alloy conventions. Unknown multi-element clusters are labelled as mixtures instead of invented compounds.
+- **Display-safe ions and partial charges** — `H+`, `OH-`, `NH4+`, `Fe3+`, `O^2-` and `SO4^2-` get proper display names and Unicode charge badges while canonical formulae stay neutral. Fractional charges show only where relevant (hover, selection or atomic zoom), keeping the canvas readable.
+- **Optional nuclear decay** — explicitly spawned isotopes follow compact local daughter chains with α/β−/β+/EC/γ emissions. Real half-lives are shown; demo waits are compressed and follow the time selector. Nucleon number and charge are conserved by a dedicated harness, and radiation is a capped visual tracer that is never saved or counted as matter.
 - **Performance-conscious design** — a spatial hash, cached element-pair data, cached product buildability, and reduced full-world rescans keep dense scenes interactive up to the configured atom cap.
 
 ## Sandbox tools
@@ -26,7 +28,8 @@ The engine combines particle physics, bond topology, phase behaviour, and a cura
 - Force tool with a `1`–`9` multiplier, live arrow preview, and honest `Δv` readout.
 - Hover inspection isolates one atom, faintly highlights its bonded group, and shows formula, name, net charge, live temperature, and stability state.
 - Resizable, expandable, searchable periodic table and persistent, searchable compound index with permanent discoveries and a live `in world` count.
-- Spawn controls for element, compound, phase, temperature, count, arrangement, and brush size.
+- Spawn controls for element, compound, ion/isotope preset, phase, temperature, count, arrangement, and brush size. The command box accepts species such as `spawn ^14c 20` and `spawn so4^2- 4`.
+- Isotope labels stay quiet until an atom is hovered, selected or viewed at high zoom; radiation tracers fade quickly and can be hidden in Settings.
 - Configurable atom limit from 100 to 20,000, with immediate trimming and cap-aware loading.
 
 ## Saving and persistence
@@ -39,12 +42,14 @@ The engine combines particle physics, bond topology, phase behaviour, and a cura
 
 Open `index.html` directly. `START_HERE.txt` is the full plain-language controls guide. `server.js` is an optional local preview server for development only and is not needed to use the app.
 
+For nuclear experiments, choose an isotope from the spawn panel or type `spawn ^14c 20`; use `decay on`/`decay off` or the Settings checkbox to control decay. Ordinary elements never decay on their own, so chemical conservation remains strict.
+
 Main source files:
 
 - `js/compounddata.js` — bundled real compound records.
-- `js/elements.js` — periodic-table data, formulas, phases, naming, and thermodynamics.
-- `js/engine.js` — particles, forces, bonds, phases, reactions, conservation, and thermodynamics.
-- `js/renderer.js` — canvas rendering.
+- `js/elements.js` — periodic-table data, formulas, phases, naming, ions, isotopes, and thermodynamics.
+- `js/engine.js` — particles, forces, bonds, phases, reactions, conservation, thermodynamics, and nuclear decay.
+- `js/renderer.js` — canvas rendering, charge badges, isotope labels, and radiation tracers.
 - `js/tools.js` — pointer and keyboard tools.
 - `js/ui.js` — panels, index, saves, settings, and command line.
 - `js/main.js` — startup and frame loop.

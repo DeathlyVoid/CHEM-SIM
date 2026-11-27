@@ -5,6 +5,7 @@
   // Downloaded real-compound index (Wikidata formula/name/melting/boiling/density).
   // It is a separate classic script so file:// works with no fetch or server.
   const REAL_COMPOUNDS = (window.ChemCompoundData && window.ChemCompoundData.index) || {};
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
   // [Z, symbol, name, mass, melting(K), boiling(K), category, group, period]
   // Unknown melting/boiling points are null. Lanthanides/actinides use layout rows 9/10.
@@ -412,6 +413,199 @@
     FeCl3: 'Iron(III) chloride'
   };
   Object.assign(COMPOUND_NAMES, COMMON_NAMES);
+
+  // Ions keep a NEUTRAL formula key so catalogue, discovery and reaction
+  // matching never change. The charge is display metadata only.
+  const ION_NAMES = {
+    'H:+': 'hydrogen ion (proton)', 'H:-': 'hydride ion',
+    'OH:-': 'hydroxide ion', 'H3O:+': 'hydronium ion',
+    'NH4:+': 'ammonium ion', 'HeH:+': 'helium hydride ion',
+    'CO3:-2': 'carbonate ion', 'HCO3:-': 'hydrogen carbonate ion',
+    'SO4:-2': 'sulfate ion', 'SO3:-2': 'sulfite ion',
+    'NO3:-': 'nitrate ion', 'NO2:-': 'nitrite ion',
+    'CN:-': 'cyanide ion', 'O2:-': 'superoxide ion', 'O2:-2': 'peroxide ion',
+    'Na:+': 'sodium ion', 'K:+': 'potassium ion', 'Li:+': 'lithium ion',
+    'Mg:+2': 'magnesium ion', 'Ca:+2': 'calcium ion', 'Zn:+2': 'zinc ion',
+    'Cu:+': 'copper(I) ion', 'Cu:+2': 'copper(II) ion',
+    'Fe:+2': 'iron(II) ion', 'Fe:+3': 'iron(III) ion',
+    'Cl:-': 'chloride ion', 'F:-': 'fluoride ion',
+    'Br:-': 'bromide ion', 'I:-': 'iodide ion',
+    'O:-2': 'oxide ion', 'S:-2': 'sulfide ion', 'N:-3': 'nitride ion'
+  };
+  // formulaOf() writes a few compositions in Hill order. Ions have their own
+  // conventional spelling, so map only the display label, never lookup keys.
+  const ION_ALIASES = { HO:'OH', HHe:'HeH' };
+
+  function formulaChargeSuffix(q) {
+    const n = Math.round(q);
+    if (!n) return '';
+    return (n > 0 ? '+' : '-') + (Math.abs(n) === 1 ? '' : Math.abs(n));
+  }
+  function displayChargeSuffix(q) {
+    return formulaChargeSuffix(q).replace('-', '−');
+  }
+  function genericIonName(f, q) {
+    const mag = Math.abs(q);
+    if (f.zs.length === 1) {
+      const z = f.zs[0], e = byZ.get(z);
+      if (z === 1) return q > 0 ? 'hydrogen ion (proton)' : 'hydride ion';
+      if (q > 0) {
+        return e.name.toLowerCase() + (mag > 1 && ROMAN[mag] ? '(' + ROMAN[mag] + ')' : '') + ' ion';
+      }
+      return (ROOT[z] || e.name.toLowerCase()) + 'ide ion';
+    }
+    return (ION_ALIASES[f.formula] || f.formula) + formulaChargeSuffix(q) + ' ion';
+  }
+
+  /* ---------------- isotopes + nuclear decay ---------------- */
+  // Compact local dataset. Half-lives are real values in seconds; the sandbox
+  // deliberately compresses them for display. Only isotopes that actually decay
+  // need an entry: everything else is treated as stable.
+  function formatHalfLife(sec) {
+    if (!Number.isFinite(sec) || sec <= 0) return 'stable';
+    if (sec < 60) return sec.toFixed(sec < 10 ? 2 : 1) + ' s';
+    if (sec < 3600) return (sec / 60).toFixed(1) + ' min';
+    if (sec < 86400) return (sec / 3600).toFixed(1) + ' h';
+    const year = 31557600;
+    if (sec < year) return (sec / 86400).toFixed(1) + ' d';
+    if (sec < year * 1000) return (sec / year).toFixed(sec < year * 10 ? 2 : 1) + ' yr';
+    if (sec < year * 1e6) return (sec / (year * 1000)).toFixed(2) + ' kyr';
+    if (sec < year * 1e9) return (sec / (year * 1e6)).toFixed(2) + ' Myr';
+    return (sec / (year * 1e9)).toFixed(2) + ' Gyr';
+  }
+  // A 5,730-year half-life would never be seen in a browser session. Compress
+  // the WAIT, never the physics: branching, daughter isotopes and emitted charge
+  // are still exact. Longer real half-lives get longer (capped) demo waits.
+  function nuclearDemoHalfLife(sec) {
+    if (!Number.isFinite(sec) || sec <= 0) return Infinity;
+    return clamp(1.5 + Math.log10(sec + 1) * 2.2, 1.5, 36);
+  }
+  function decay(z, a, halfLife, mode, to, branch, radiation, isomer) {
+    return {
+      z: z, a: a, isomer: isomer || '', halfLife: halfLife, mode: mode,
+      to: { z: to[0], a: to[1], isomer: to[2] || '' },
+      branch: branch == null ? 1 : branch, radiation: radiation || mode,
+      halfText: formatHalfLife(halfLife), demoHalfLife: nuclearDemoHalfLife(halfLife)
+    };
+  }
+  const ISOTOPE_DATA = [
+    // Light / common lab isotopes.
+    decay(1, 3, 3.887e8, 'beta-', [2, 3], 1, 'β−'),
+    decay(6, 14, 1.808e11, 'beta-', [7, 14], 1, 'β−'),
+    decay(9, 18, 6586, 'beta+', [8, 18], 1, 'β+'),
+    decay(11, 22, 8.21e7, 'beta+', [10, 22], 0.906, 'β+'),
+    decay(11, 22, 8.21e7, 'ec', [10, 22], 0.094, 'ν'),
+    decay(19, 40, 3.938e16, 'beta-', [20, 40], 0.893, 'β−'),
+    decay(19, 40, 3.938e16, 'ec', [18, 40], 0.107, 'ν'),
+    decay(27, 60, 1.663e8, 'beta-', [28, 60], 1, 'β−'),
+    decay(37, 87, 1.57e18, 'beta-', [38, 87], 1, 'β−'),
+    decay(38, 90, 9.08e8, 'beta-', [39, 90], 1, 'β−'),
+    decay(39, 90, 2.31e5, 'beta-', [40, 90], 1, 'β−'),
+    decay(43, 99, 6.66e12, 'beta-', [44, 99], 1, 'β−'),
+    decay(43, 99, 21600, 'gamma', [43, 99], 1, 'γ', 'm'),
+    decay(55, 137, 9.52e8, 'beta-', [56, 137, 'm'], 0.946, 'β−'),
+    decay(55, 137, 9.52e8, 'beta-', [56, 137], 0.054, 'β−'),
+    decay(56, 137, 153, 'gamma', [56, 137], 1, 'γ', 'm'),
+
+    // Uranium series: U-238 -> stable Pb-206.
+    decay(92, 238, 1.409e17, 'alpha', [90, 234], 1, 'α'),
+    decay(90, 234, 2.082e6, 'beta-', [91, 234, 'm'], 1, 'β−'),
+    decay(91, 234, 70.2, 'beta-', [92, 234], 1, 'β−', 'm'),
+    decay(92, 234, 7.743e12, 'alpha', [90, 230], 1, 'α'),
+    decay(90, 230, 2.378e12, 'alpha', [88, 226], 1, 'α'),
+    decay(88, 226, 5.05e10, 'alpha', [86, 222], 1, 'α'),
+    decay(86, 222, 3.304e5, 'alpha', [84, 218], 1, 'α'),
+    decay(84, 218, 186, 'alpha', [82, 214], 1, 'α'),
+    decay(82, 214, 1608, 'beta-', [83, 214], 1, 'β−'),
+    decay(83, 214, 1194, 'beta-', [84, 214], 0.9998, 'β−'),
+    decay(83, 214, 1194, 'alpha', [81, 210], 0.0002, 'α'),
+    decay(84, 214, 1.64e-4, 'alpha', [82, 210], 1, 'α'),
+    decay(82, 210, 7.0e8, 'beta-', [83, 210], 1, 'β−'),
+    decay(83, 210, 4.33e5, 'beta-', [84, 210], 1, 'β−'),
+    decay(84, 210, 1.195e7, 'alpha', [82, 206], 1, 'α'),
+
+    // Actinium series: U-235 -> stable Pb-207.
+    decay(92, 235, 2.222e16, 'alpha', [90, 231], 1, 'α'),
+    decay(90, 231, 9.18e4, 'beta-', [91, 231], 1, 'β−'),
+    decay(91, 231, 1.033e12, 'alpha', [89, 227], 1, 'α'),
+    decay(89, 227, 6.87e8, 'beta-', [90, 227], 0.986, 'β−'),
+    decay(89, 227, 6.87e8, 'alpha', [87, 223], 0.014, 'α'),
+    decay(90, 227, 1.616e6, 'alpha', [88, 223], 1, 'α'),
+    decay(88, 223, 9.85e5, 'alpha', [86, 219], 1, 'α'),
+    decay(86, 219, 3.96, 'alpha', [84, 215], 1, 'α'),
+    decay(84, 215, 1.78e-3, 'alpha', [82, 211], 1, 'α'),
+    decay(82, 211, 2166, 'beta-', [83, 211], 1, 'β−'),
+    decay(83, 211, 128, 'alpha', [81, 207], 1, 'α'),
+    decay(81, 207, 286, 'beta-', [82, 207], 1, 'β−'),
+
+    // Thorium series: Th-232 -> stable Pb-208.
+    decay(90, 232, 4.43e17, 'alpha', [88, 228], 1, 'α'),
+    decay(88, 228, 1.814e8, 'beta-', [89, 228], 1, 'β−'),
+    decay(89, 228, 2.214e4, 'beta-', [90, 228], 1, 'β−'),
+    decay(90, 228, 6.03e7, 'alpha', [88, 224], 1, 'α'),
+    decay(88, 224, 3.16e5, 'alpha', [86, 220], 1, 'α'),
+    decay(86, 220, 55.6, 'alpha', [84, 216], 1, 'α'),
+    decay(84, 216, 0.145, 'alpha', [82, 212], 1, 'α'),
+    decay(82, 212, 3.83e4, 'beta-', [83, 212], 1, 'β−'),
+    decay(83, 212, 3633, 'beta-', [84, 212], 0.64, 'β−'),
+    decay(83, 212, 3633, 'alpha', [81, 208], 0.36, 'α'),
+    decay(84, 212, 3e-7, 'alpha', [82, 208], 1, 'α'),
+    decay(81, 208, 183, 'beta-', [82, 208], 1, 'β−'),
+
+    // Long-lived transuranics often used as classroom examples.
+    decay(93, 237, 6.76e13, 'alpha', [91, 233], 1, 'α'),
+    decay(94, 239, 7.60e11, 'alpha', [92, 235], 1, 'α'),
+    decay(95, 241, 1.365e10, 'alpha', [93, 237], 1, 'α'),
+    decay(96, 244, 5.73e8, 'alpha', [94, 240], 1, 'α')
+  ];
+  function isotopeKey(z, a, isomer) { return z + ':' + a + (isomer || ''); }
+  function isotopeDecays(z, a, isomer) {
+    const key = isotopeKey(z, a, isomer);
+    return ISOTOPE_DATA.filter(function (d) { return isotopeKey(d.z, d.a, d.isomer) === key; });
+  }
+  function isotopeInfo(z, a, isomer) {
+    const list = isotopeDecays(z, a, isomer);
+    return list.length ? list[0] : null;
+  }
+  // Most abundant isotope (or longest-lived for elements with no stable form).
+  // Display labels only appear when the user requested one or a decay produced
+  // one, so an ordinary carbon atom stays a clean "C" on the canvas.
+  const COMMON_A = {
+    H:1, He:4, Li:7, Be:9, B:11, C:12, N:14, O:16, F:19, Ne:20, Na:23, Mg:24,
+    Al:27, Si:28, P:31, S:32, Cl:35, Ar:40, K:39, Ca:40, Sc:45, Ti:48, V:51,
+    Cr:52, Mn:55, Fe:56, Co:59, Ni:58, Cu:63, Zn:64, Ga:69, Ge:74, As:75,
+    Se:80, Br:79, Kr:84, Rb:85, Sr:88, Y:89, Zr:90, Nb:93, Mo:98, Tc:98,
+    Ru:102, Rh:103, Pd:106, Ag:107, Cd:114, In:115, Sn:120, Sb:121, Te:130,
+    I:127, Xe:132, Cs:133, Ba:138, La:139, Ce:140, Pr:141, Nd:144, Pm:145,
+    Sm:152, Eu:153, Gd:158, Tb:159, Dy:164, Ho:165, Er:166, Tm:169, Yb:174,
+    Lu:175, Hf:180, Ta:181, W:184, Re:187, Os:192, Ir:193, Pt:195, Au:197,
+    Hg:202, Tl:205, Pb:208, Bi:209, Po:209, At:210, Rn:222, Fr:223, Ra:226,
+    Ac:227, Th:232, Pa:231, U:238, Np:237, Pu:239, Am:243, Cm:247, Bk:247,
+    Cf:251, Es:252, Fm:257, Md:258, No:259, Lr:266, Rf:267, Db:268, Sg:269,
+    Bh:270, Hs:269, Mt:278, Ds:281, Rg:282, Cn:285, Nh:286, Fl:289, Mc:290,
+    Lv:293, Ts:294, Og:294
+  };
+  function commonMassNumber(z) {
+    const e = byZ.get(z);
+    const a = e && COMMON_A[e.symbol];
+    return Number.isInteger(a) ? a : Math.max(1, Math.round((e && e.mass) || z * 2));
+  }
+  function isotopeLabel(z, a, isomer) {
+    const e = byZ.get(z);
+    if (!e || !Number.isInteger(a)) return '';
+    return '^' + a + (isomer || '') + e.symbol;
+  }
+  function isotopeDescription(z, a, isomer) {
+    const info = isotopeInfo(z, a, isomer);
+    if (!info) return isotopeLabel(z, a, isomer) + ' · no listed decay';
+    const paths = isotopeDecays(z, a, isomer).map(function (d) {
+      const pct = d.branch < 0.9999 ? ' · ' + Math.round(d.branch * 100) + '%' : '';
+      return d.radiation + ' → ' + isotopeLabel(d.to.z, d.to.a, d.to.isomer) + pct;
+    }).join(' / ');
+    return isotopeLabel(z, a, isomer) + ' · real t½ ' + info.halfText +
+           ' · ' + paths + ' · demo t½ ~' + info.demoHalfLife.toFixed(1) + ' s';
+  }
+
   // Real indexed formulas get their downloaded name too. Hand-curated names
   // above stay authoritative (e.g. "Water", "Iron(III) oxide (Rust)").
   Object.keys(REAL_COMPOUNDS).forEach(function (f) {
@@ -591,6 +785,9 @@
   // "monoxide". Vowel-ending prefixes drop their final a before a vowel.
   function joinPrefix(prefix, root) {
     if (!prefix) return root;
+    // "mono" + "oxide" is "monoxide", not "monooxide". Other vowel-ending
+    // prefixes drop their final a (tetra + oxide -> tetroxide).
+    if (prefix === 'mono' && /^[aeiou]/.test(root)) return 'mon' + root;
     if (/a$/.test(prefix) && /^[aeiou]/.test(root)) prefix = prefix.slice(0, -1);
     return prefix + root;
   }
@@ -654,6 +851,73 @@
     if (!parts) return formula;
     const desc = describeMolecule(parts);
     return desc ? desc.formula : formula;
+  }
+
+  // Commands are typed in lowercase far more often than in textbook case.
+  // Normalise element symbols before parsing so "spawn oh-", "^14c" and
+  // "so4^2-" work as well as "OH-", "^14C" and "SO4^2-".
+  function normalizeFormulaCase(text) {
+    let out = '';
+    for (let i = 0; i < text.length;) {
+      const ch = text[i];
+      if (/[0-9^+-]/.test(ch)) { out += ch; i++; continue; }
+      if (!/[A-Za-z]/.test(ch)) return text;
+      const pair = text.substr(i, 2).toLowerCase();
+      const two = bySym.get(pair);
+      if (two && pair.length === 2) { out += two.symbol; i += 2; continue; }
+      const one = bySym.get(ch.toLowerCase());
+      if (!one) return text;
+      out += one.symbol; i++;
+    }
+    return out || text;
+  }
+
+  // Spawn/command syntax for ions and isotopes. Unlike parseCatalogueFormula()
+  // this accepts H+, OH-, Fe3+, O^2-, SO4^2- and ^14C. It returns the neutral
+  // formula plus separate charge/mass metadata; chemical keys stay unchanged.
+  function parseSpecies(spec) {
+    if (typeof spec !== 'string') return null;
+    let text = spec.trim();
+    if (!text) return null;
+    let massNumber = null, isomer = '';
+    const iso = text.match(/^\^(\d+)(m?)(.+)$/);
+    if (iso) {
+      massNumber = Number(iso[1]);
+      isomer = iso[2];
+      text = iso[3].trim();
+    }
+    if (massNumber != null && (!Number.isInteger(massNumber) || massNumber < 1 || massNumber > 294)) return null;
+    if (!/[A-Z]/.test(text)) text = normalizeFormulaCase(text);
+
+    let formulaText = text, charge = 0;
+    let m = text.match(/^(.*?)\^(\d+)([+-])$/);
+    if (m) {
+      formulaText = m[1];
+      charge = (m[3] === '-' ? -1 : 1) * Number(m[2]);
+    } else {
+      // Fe3+ means Fe with +3; H2+ means the H2 molecule with +1. The known
+      // compound list resolves that ambiguity without a special-case table.
+      m = text.match(/^([A-Z][a-z]?)(\d+)([+-])$/);
+      const count = m ? Number(m[2]) : 0;
+      const maybeNeutral = m ? m[1] + m[2] : '';
+      if (m && count > 1 && !COMPOUND_NAMES[maybeNeutral] && !REAL_COMPOUNDS[maybeNeutral]) {
+        formulaText = m[1];
+        charge = (m[3] === '-' ? -1 : 1) * count;
+      } else {
+        m = text.match(/^(.*?)([+-])$/);
+        if (m) { formulaText = m[1]; charge = m[2] === '-' ? -1 : 1; }
+      }
+    }
+    const parts = parseCatalogueFormula(formulaText);
+    if (!parts || !charge && massNumber == null && formulaText !== text) return null;
+    const canonical = canonicalFormulaFor ? canonicalFormulaFor(formulaText) : formulaText;
+    const first = parts[0];
+    const isotope = massNumber != null ? isotopeLabel(first.z, massNumber, isomer) : null;
+    return {
+      parts: parts, charge: charge, massNumber: massNumber, isomer: isomer,
+      formula: canonical, label: isotope,
+      text: spec.trim(), ion: charge !== 0, isotope: massNumber != null
+    };
   }
 
   // Generate a sensible catalogue this model can actually describe. The old
@@ -822,11 +1086,17 @@
     return { formula: formula, counts: counts, zs: zs };
   }
 
-  function describeMolecule(parts) {
+  function describeMolecule(parts, charge) {
     if (!parts || !parts.length) return null;
     const f = formulaOf(parts);
-    const known = !!COMPOUND_NAMES[f.formula];
-    let name = COMPOUND_NAMES[f.formula]; // common names win over every rule
+    const q = Number.isFinite(charge) ? Math.round(charge) : 0;
+    const displayBase = ION_ALIASES[f.formula] || f.formula;
+    const ionKey = q ? displayBase + ':' + formulaChargeSuffix(q) : null;
+    const ionKnown = !!(q && ION_NAMES[ionKey]);
+    const known = q ? ionKnown : !!COMPOUND_NAMES[f.formula];
+    // Charge-aware names never replace the neutral formula key. H+ is a
+    // hydrogen atom with charge +1, not a new catalogue compound.
+    let name = q ? (ION_NAMES[ionKey] || genericIonName(f, q)) : COMPOUND_NAMES[f.formula];
     const allMetals = !!f.zs.length && f.zs.every(function (z) {
       return isMetal(byZ.get(z));
     });
@@ -889,16 +1159,21 @@
       type = f.zs.length > 1 ? 'alloy' : 'metallic';
     } else if (f.zs.length === 2) type = bondType(f.zs[0], f.zs[1]);
     else if (f.zs.length > 2) type = /^Unindexed /.test(name) ? 'mixture' : 'compound';
-    return { formula: f.formula, name: name, type: type, known: known,
-             atoms: parts.length, counts: f.counts, zs: f.zs };
+    if (q) type = 'ion';
+    return {
+      formula: f.formula,
+      displayFormula: q ? displayBase + displayChargeSuffix(q) : f.formula,
+      name: name, type: type, known: known, charge: q,
+      atoms: parts.length, counts: f.counts, zs: f.zs
+    };
   }
 
   // Convenience for reaction labels: get the real name of a formula without
   // needing a live particle group.
-  function nameForFormula(formula) {
+  function nameForFormula(formula, charge) {
     const parts = parseCatalogueFormula(formula);
     if (!parts) return formula;
-    const desc = describeMolecule(parts);
+    const desc = describeMolecule(parts, charge);
     return desc ? desc.name : formula;
   }
 
@@ -907,6 +1182,12 @@
     shells: shells, phaseAt: phaseAt, fmtTemp: fmtTemp, formatTemp: formatTemp, search: search,
     bondType: bondType, bondEnergy: bondEnergy, bondColor: bondColor, isMetal: isMetal,
     describeMolecule: describeMolecule, nameForFormula: nameForFormula,
+    parseSpecies: parseSpecies, ION_NAMES: ION_NAMES, ION_ALIASES: ION_ALIASES,
+    formulaChargeSuffix: formulaChargeSuffix, displayChargeSuffix: displayChargeSuffix,
+    ISOTOPE_DATA: ISOTOPE_DATA, isotopeDecays: isotopeDecays, isotopeInfo: isotopeInfo,
+    commonMassNumber: commonMassNumber, isotopeLabel: isotopeLabel,
+    isotopeDescription: isotopeDescription, formatHalfLife: formatHalfLife,
+    nuclearDemoHalfLife: nuclearDemoHalfLife,
     COMPOUND_NAMES: COMPOUND_NAMES, COMMON_NAMES: COMMON_NAMES,
     REAL_COMPOUNDS: REAL_COMPOUNDS,
     COMPOUND_PHASES: COMPOUND_PHASES, moleculePhase: moleculePhase,

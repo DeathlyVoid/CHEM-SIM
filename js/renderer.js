@@ -38,6 +38,30 @@
   }
   function glowOn(state) { return !state.settings || state.settings.glow !== false; }
 
+  // Full ions get a numeric badge at every zoom. Fractional charges stay as
+  // small delta labels only when the view is zoomed in or the atom is active,
+  // so a dense scene does not turn into a wall of symbols.
+  const RADIATION_COLOR = {
+    alpha:'#ffb15c', 'beta-':'#69b8ff', 'beta+':'#ff7ac6',
+    gamma:'#f4edb8', ec:'#bba8ff'
+  };
+  // Isotope badges are deliberately quiet: only an explicitly spawned isotope
+  // carries one, and it is shown at high zoom or when the atom is active.
+  function isotopeGlyph(p, show) {
+    if (!show || !p.isotopeExplicit) return '';
+    return E.isotopeLabel(p.z, p.massNumber, p.isomer);
+  }
+  function chargeGlyph(q, showPartial) {
+    const a = Math.abs(q);
+    if (a <= 0.05) return '';
+    if (a >= 0.95) {
+      const n = Math.round(q);
+      if (n > 0) return n === 1 ? '+' : n + '+';
+      return n === -1 ? '−' : Math.abs(n) + '−';
+    }
+    return showPartial ? (q > 0 ? 'δ+' : 'δ−') : '';
+  }
+
   function Renderer(canvas, world, camera, state) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -76,6 +100,7 @@
     if (aMatter > 0) { ctx.save(); ctx.globalAlpha = aMatter; this.drawMatter(); ctx.restore(); }
     if (aAtomic > 0) { ctx.save(); ctx.globalAlpha = aAtomic; this.drawAtomic(); ctx.restore(); }
 
+    this.drawRadiation();
     this.drawEvents();
     this.drawOverlays();
   };
@@ -171,11 +196,20 @@
           ctx.font = 'bold ' + Math.min(11, r * 0.85) + 'px monospace';
           ctx.fillText(E.byZ.get(p.z).symbol, s.x, s.y + 0.5);
         }
-        if (Math.abs(p.charge) > 0.05) {
+        const qLabel = chargeGlyph(p.charge, p === this.state.hovered || p.selected);
+        if (qLabel) {
           ctx.fillStyle = p.charge > 0 ? '#ff9d5c' : '#69b8ff';
           ctx.font = 'bold 10px monospace';
-          ctx.fillText(p.charge > 0 ? '+' : '−', s.x + r * 0.8, s.y - r * 0.8);
+          ctx.fillText(qLabel, s.x + r * 0.8, s.y - r * 0.8);
         }
+      }
+      const isoLabel = isotopeGlyph(p,
+        (!this.state.settings || this.state.settings.isotopeLabels !== false) &&
+        (p === this.state.hovered || p.selected || cam.zoom >= 3));
+      if (isoLabel) {
+        ctx.fillStyle = 'rgba(183,215,198,0.95)';
+        ctx.font = 'bold 9px monospace';
+        ctx.fillText(isoLabel, s.x - r - 12, s.y - r - 6);
       }
       if (p.selected) {
         ctx.strokeStyle = '#5cff9d'; ctx.lineWidth = 1.5;
@@ -246,10 +280,19 @@
         ctx.font = 'bold ' + Math.min(15, nr * 0.95) + 'px monospace';
         ctx.fillText(e.symbol, s.x, s.y + 0.5);
       }
-      if (Math.abs(p.charge) > 0.05) {
+      const qLabel = chargeGlyph(p.charge, true);
+      if (qLabel) {
         ctx.fillStyle = p.charge > 0 ? '#ff9d5c' : '#69b8ff';
         ctx.font = 'bold 13px monospace';
-        ctx.fillText(p.charge > 0 ? '+' : '−', s.x + nr * 0.85, s.y - nr * 0.85);
+        ctx.fillText(qLabel, s.x + nr * 0.85, s.y - nr * 0.85);
+      }
+      const isoLabel = isotopeGlyph(p,
+        (!this.state.settings || this.state.settings.isotopeLabels !== false) &&
+        (p === this.state.hovered || p.selected || cam.zoom >= 9));
+      if (isoLabel) {
+        ctx.fillStyle = 'rgba(183,215,198,0.95)';
+        ctx.font = 'bold 11px monospace';
+        ctx.fillText(isoLabel, s.x - nr - 14, s.y - nr - 8);
       }
       // nucleon dots (capped for readability)
       const dots = Math.min(p.z, 16);
@@ -273,7 +316,8 @@
         ctx.beginPath(); ctx.arc(s.x, s.y, nr + 8, 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = 'rgba(255,226,150,0.95)';
         ctx.font = 'bold 10px monospace';
-        ctx.fillText(e.name + ' [' + e.z + ']', s.x, s.y + nr + 18);
+        ctx.fillText((isoLabel ? isoLabel + ' ' : '') + e.name + ' [' + e.z + ']',
+                     s.x, s.y + nr + 18);
         ctx.fillStyle = 'rgba(99,130,116,0.95)';
         ctx.fillText(p.phase.toUpperCase() + ' · ' + fmtT(p.temp, this.state), s.x, s.y + nr + 31);
       }
@@ -369,6 +413,36 @@
         }
         ctx.shadowBlur = 0;
       }
+    }
+    ctx.restore();
+  };
+
+  /* ---------- nuclear tracers (visual only, never saved) ---------- */
+  Renderer.prototype.drawRadiation = function () {
+    if (this.state.settings && this.state.settings.radiation === false) return;
+    const list = this.world.radiation;
+    if (!list || !list.length) return;
+    const ctx = this.ctx, vp = this.vp, cam = this.camera;
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      const s = cam.toScreen(r.x, r.y, vp);
+      if (s.x < -30 || s.x > vp.w + 30 || s.y < -30 || s.y > vp.h + 30) continue;
+      const a = clamp(1 - r.t / r.life, 0, 1);
+      const col = RADIATION_COLOR[r.type] || '#ffffff';
+      ctx.globalAlpha = a * 0.9;
+      if (glowOn(this.state)) { ctx.shadowColor = col; ctx.shadowBlur = 8; }
+      ctx.fillStyle = col;
+      ctx.font = 'bold 11px monospace';
+      ctx.fillText(r.label, s.x, s.y);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(s.x - r.vx * 0.018, s.y - r.vy * 0.018);
+      ctx.lineTo(s.x, s.y);
+      ctx.stroke();
     }
     ctx.restore();
   };

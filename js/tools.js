@@ -376,9 +376,9 @@
     const s = this.state.spawn;
     const opts = { z: s.z, count: s.count, x: wx, y: wy, temp: s.temp,
                    arrange: s.arrange, radius: this.state.brushRadius };
-    const made = s.formula
-      ? this.world.spawnMolecule(s.formula, opts)
-      : this.world.spawn(opts);
+    const made = s.species
+      ? this.world.spawnSpecies(s.species, opts)
+      : (s.formula ? this.world.spawnMolecule(s.formula, opts) : this.world.spawn(opts));
     this.lastSpawn = made;
     if (!made.length && this.hooks.onToast) {
       // A tiny brush, a full particle cap and inert metals all produce zero
