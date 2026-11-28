@@ -428,21 +428,45 @@
     for (let i = 0; i < list.length; i++) {
       const r = list[i];
       const s = cam.toScreen(r.x, r.y, vp);
-      if (s.x < -30 || s.x > vp.w + 30 || s.y < -30 || s.y > vp.h + 30) continue;
+      if (s.x < -60 || s.x > vp.w + 60 || s.y < -60 || s.y > vp.h + 60) continue;
       const a = clamp(1 - r.t / r.life, 0, 1);
       const col = RADIATION_COLOR[r.type] || '#ffffff';
-      ctx.globalAlpha = a * 0.9;
-      if (glowOn(this.state)) { ctx.shadowColor = col; ctx.shadowBlur = 8; }
-      ctx.fillStyle = col;
-      ctx.font = 'bold 11px monospace';
-      ctx.fillText(r.label, s.x, s.y);
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 1;
+      const o = cam.toScreen(r.ox == null ? r.x - r.vx * r.t : r.ox,
+                             r.oy == null ? r.y - r.vy * r.t : r.oy, vp);
+      const zoom = clamp(cam.zoom, 0.4, 4);
+      // Expanding ring at the decay point makes even a single emission readable.
+      ctx.globalAlpha = a * 0.5;
+      ctx.strokeStyle = col; ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.moveTo(s.x - r.vx * 0.018, s.y - r.vy * 0.018);
+      ctx.arc(o.x, o.y, 4 + (1 - a) * 16 * Math.min(2, zoom), 0, Math.PI * 2);
+      ctx.stroke();
+      // Short bright tail from the decay point, capped so gamma cannot draw a
+      // screen-wide line at high time scale.
+      const od = Math.hypot(s.x - o.x, s.y - o.y) || 1;
+      const ux = (s.x - o.x) / od, uy = (s.y - o.y) / od;
+      const tail = Math.min(60, od);
+      ctx.globalAlpha = a * 0.8;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(s.x - ux * tail, s.y - uy * tail);
       ctx.lineTo(s.x, s.y);
       ctx.stroke();
+      // Fading ghost glyphs along the direction of travel.
+      const speed = Math.hypot(r.vx, r.vy) || 1;
+      const trail = Math.min(42, speed * zoom * Math.min(0.35, r.life * 0.25));
+      for (let g = 3; g >= 1; g--) {
+        ctx.globalAlpha = a * (0.5 - g * 0.09);
+        ctx.fillStyle = col;
+        ctx.font = 'bold ' + Math.max(9, 12 - g) + 'px monospace';
+        ctx.fillText(r.label, s.x - (r.vx / speed) * trail * (g / 3),
+                             s.y - (r.vy / speed) * trail * (g / 3));
+      }
+      ctx.globalAlpha = a;
+      if (glowOn(this.state)) { ctx.shadowColor = col; ctx.shadowBlur = 10; }
+      ctx.fillStyle = col;
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText(r.label, s.x, s.y);
+      ctx.shadowBlur = 0;
     }
     ctx.restore();
   };

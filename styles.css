@@ -44,6 +44,9 @@ kbd{background:#14211c;border:1px solid var(--line);border-bottom-color:#2c4038;
 .btn.primary:hover{background:#18452f}
 .btn.danger:hover{border-color:var(--red);color:var(--red)}
 .btn.wide{width:100%;margin-top:8px}
+.quick-species{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.quick-species .btn.small{flex:0 0 auto;padding:3px 6px;font-size:9px}
+.quick-species .iso-chip.active{background:#133a2a;border-color:var(--accent);color:var(--accent)}
 .mini{background:none;border:none;color:var(--dim);cursor:pointer;font-size:10px;float:right}
 .mini:hover{color:var(--accent)}
 

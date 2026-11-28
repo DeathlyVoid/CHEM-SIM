@@ -154,8 +154,9 @@ up on purpose.
 
 IONS, ISOTOPES & RADIOACTIVITY
 ------------------------------
-Under SPAWN there is an "ion / isotope preset" list. Pick one and spawn it
-just like an element or compound. Examples:
+Under SPAWN there is an "ion / isotope preset" list, plus quick buttons for
+^3H, ^14C, ^99mTc and ^238U. Pick one and spawn it just like an element or
+compound. Examples:
 
   H+        proton
   OH−       hydroxide
@@ -185,15 +186,17 @@ carbon atoms in a normal chemistry experiment never change element, so atom
 conservation remains exact. An explicitly spawned isotope follows a real decay
 chain: alpha (α), beta-minus (β−), beta-plus (β+), electron capture and gamma
 (γ). Hover text shows the real half-life and each branch; the sandbox uses a
-compressed waiting time so you can see a decay in a normal session, and the
-time selector still speeds it up.
+compressed wait of a few seconds so you can see a decay in a normal session,
+and the time selector still speeds it up. Type "decay now" to force one straight
+away.
 
 When decay happens, the atom breaks its old chemical bonds first, then becomes
-the daughter element in place. A fading glyph such as α, β− or γ flies away as
-a visual tracer. That glyph is NOT an atom: it cannot bond, is not saved, and
-does not count toward the atom cap. Nucleon number and charge are conserved:
-for example beta-minus leaves the daughter at +1 while the emitted electron is
-−1. You can pause decay with the Settings checkbox or the command "decay off".
+the daughter element in place. A coloured glyph such as α, β−, β+ or γ flies
+away with a bright trail and an expanding ring at the decay point. That glyph
+is NOT an atom: it cannot bond, is not saved, and does not count toward the atom
+cap. Nucleon number and charge are conserved: for example beta-minus leaves the
+daughter at +1 while the emitted electron is −1. You can pause decay with the
+Settings checkbox or the command "decay off".
 
 
 DAILY QUEST
@@ -236,6 +239,7 @@ A few examples:
   spawn H2O 400 20 cloud     make 20 water molecules, hot, as a cloud
   spawn ^14C 20              make 20 radioactive carbon-14 atoms
   spawn OH- 6                make six hydroxide ions
+  decay now                  force a visible decay of spawned isotopes
   decay off                  pause nuclear decay (decay on resumes it)
   heat 900                   set all atoms to 900 K
   state gas                  turn all atoms into gas

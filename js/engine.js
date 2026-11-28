@@ -46,7 +46,8 @@
   // gamma ray is not matter. Keeping them capped also bounds memory at high time
   // scales where a decay chain would otherwise emit thousands of glyphs.
   const MAX_RADIATION = 180;
-  const RADIATION_LIFE = { alpha:0.95, 'beta-':0.8, 'beta+':0.8, gamma:0.42, ec:0.55 };
+  // Long enough to notice at normal speed, still short enough not to pile up.
+  const RADIATION_LIFE = { alpha:1.8, 'beta-':1.6, 'beta+':1.6, gamma:1.1, ec:1.3 };
   function exponentialWait(halfLife) {
     if (!Number.isFinite(halfLife) || halfLife <= 0) return Infinity;
     return -Math.log(1 - Math.random()) * halfLife / Math.LN2;
@@ -1879,7 +1880,8 @@
     const angle = Math.random() * Math.PI * 2;
     if (this.radiation.length >= MAX_RADIATION) this.radiation.shift();
     this.radiation.push({
-      x: p.x, y: p.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+      x: p.x, y: p.y, ox: p.x, oy: p.y,
+      vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
       type: mode, label: label || mode, charge: emitted.charge,
       nucleons: emitted.nucleons, t: 0,
       life: RADIATION_LIFE[mode] || 0.6
@@ -1918,6 +1920,17 @@
     this.emitRadiation(p, rule.mode, rule.radiation, emitted);
     this.emit(p.x, p.y, rule.radiation + ' decay · ' + from + ' → ' + to,
               from + '→' + to, E.byZ.get(p.z).name);
+    return true;
+  };
+
+  // Manual trigger for demos and commands. It uses the exact same branch
+  // selection, transmutation and emission path as a natural decay, so charge
+  // and nucleon conservation are never bypassed.
+  World.prototype.forceDecay = function (p) {
+    if (!p || p.removed || !p.isotopeExplicit || this.nuclearEnabled === false) return false;
+    const rule = this.chooseDecay(p);
+    if (!rule || !this.applyNuclearDecay(p, rule)) return false;
+    p.nuclearTimer = exponentialWait(p.nuclearHalfLife);
     return true;
   };
 

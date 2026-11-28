@@ -490,7 +490,10 @@
   // are still exact. Longer real half-lives get longer (capped) demo waits.
   function nuclearDemoHalfLife(sec) {
     if (!Number.isFinite(sec) || sec <= 0) return Infinity;
-    return clamp(1.5 + Math.log10(sec + 1) * 2.2, 1.5, 36);
+    // A 5,730-year wait used to average ~38 real seconds, which felt like
+    // "nothing happens". Keep the ordering by real half-life but make the
+    // slowest isotope decay within a few seconds of a normal session.
+    return clamp(1 + Math.log10(sec + 1) * 0.45, 1.2, 5);
   }
   function decay(z, a, halfLife, mode, to, branch, radiation, isomer) {
     return {

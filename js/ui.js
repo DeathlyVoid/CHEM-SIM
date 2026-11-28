@@ -518,6 +518,9 @@
   /* ---------------- spawn controls ---------------- */
   UI.prototype.updateSpawnUI = function () {
     const s = this.state.spawn;
+    document.querySelectorAll('.iso-chip').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.species === s.species);
+    });
     $('spawn-state').value = s.state;
     $('spawn-temp').value = Math.round(s.temp);
     $('spawn-temp-val').textContent = this.temp(s.temp);
@@ -814,6 +817,13 @@
         }
         self.updateSpawnUI();
         self.renderCompoundIndex();
+      });
+      document.querySelectorAll('.iso-chip').forEach(function (b) {
+        b.addEventListener('click', function () {
+          const sel = $('spawn-species');
+          sel.value = b.dataset.species;
+          sel.dispatchEvent(new Event('change', { bubbles:true }));
+        });
       });
     }
     $('spawn-state').addEventListener('change', function () {
@@ -1667,6 +1677,14 @@
         let idx = 1;
         const PHASES = ['solid','liquid','gas','auto'];
         const ARRANGES = ['cluster','grid','cloud','single'];
+        // Ions/isotopes are usually spawned by count ("spawn ^14c 20"). A lone
+        // number there is a count; a full command still reads temp then count
+        // ("spawn ^14c 800 20"). Ordinary formulas keep the documented
+        // temperature-first order.
+        if (useSpecies && a.length === 2 && /^\d+$/.test(a[1])) {
+          count = parseInt(a[1], 10);
+          idx = 2;
+        }
         if (idx < a.length && PHASES.indexOf(a[idx].toLowerCase()) >= 0) { phase = a[idx].toLowerCase(); idx++; }
         if (idx < a.length && !isNaN(strictNumber(a[idx]))) { temp = strictNumber(a[idx]); idx++; }
         if (idx < a.length && /^\d+$/.test(a[idx])) { count = parseInt(a[idx], 10); idx++; }
@@ -1862,7 +1880,23 @@
       }
       case 'decay': case 'nuclear': {
         const v = (a[0] || '').toLowerCase();
-        if (v !== 'on' && v !== 'off') { this.toast('usage: decay on|off'); break; }
+        if (v === 'now') {
+          if (world.nuclearEnabled === false) {
+            this.toast('nuclear decay is off — type decay on first');
+            break;
+          }
+          const picked = world.selected().filter(function (p) { return p.isotopeExplicit && !p.removed; });
+          const targets = picked.length ? picked : world.particles.filter(function (p) {
+            return p.isotopeExplicit && !p.removed;
+          });
+          let forced = 0;
+          targets.forEach(function (p) { if (world.forceDecay(p)) forced++; });
+          this.toast(forced
+            ? 'forced ' + forced + ' decay' + (forced === 1 ? '' : 's') + ' · watch for α/β/γ tracers'
+            : 'select or spawn an explicit isotope first — try spawn ^14c 6');
+          break;
+        }
+        if (v !== 'on' && v !== 'off') { this.toast('usage: decay on|off|now'); break; }
         this.state.settings.nuclearEnabled = v === 'on';
         this.world.nuclearEnabled = v === 'on';
         this.applySettings(); this.saveSettings();
