@@ -5,11 +5,51 @@
   const clamp = window.ChemEngine.clamp;
   const $ = function (id) { return document.getElementById(id); };
 
+  // Static catalogue for the inline command completer. It duplicates the
+  // command switch only at the level of names and descriptions; the switch
+  // stays the single place where commands actually execute.
+  const COMMAND_HELP = [
+    { cmd:'help', usage:'help', insert:'help', desc:'open the quick-start guide' },
+    { cmd:'spawn', usage:'spawn H2O 400 20 cloud', insert:'spawn ', desc:'spawn atoms, molecules, ions or isotopes' },
+    { cmd:'spawn', usage:'spawn ^14C 8', insert:'spawn ^14C 8', desc:'radioactive carbon-14 example' },
+    { cmd:'element', usage:'element U', insert:'element ', desc:'select an element from the periodic table' },
+    { cmd:'compound', usage:'compound H2O', insert:'compound ', desc:'select a catalogued compound' },
+    { cmd:'count', usage:'count 20', insert:'count ', desc:'set atoms placed per click' },
+    { cmd:'temp', usage:'temp 800', insert:'temp ', desc:'set the spawn temperature' },
+    { cmd:'heat', usage:'heat 900', insert:'heat ', desc:'heat the selection or all atoms' },
+    { cmd:'cool', usage:'cool 100', insert:'cool ', desc:'cool the selection or all atoms' },
+    { cmd:'state', usage:'state gas', insert:'state ', desc:'set solid, liquid or gas phase' },
+    { cmd:'charge', usage:'charge -1', insert:'charge ', desc:'set charge on selected atoms' },
+    { cmd:'force', usage:'force 200 1 0', insert:'force ', desc:'push atoms with a force in newtons' },
+    { cmd:'select', usage:'select all', insert:'select ', desc:'select all, none, or an element symbol' },
+    { cmd:'tool', usage:'tool force', insert:'tool ', desc:'select move force drop heat cold' },
+    { cmd:'zoom', usage:'zoom atomic', insert:'zoom ', desc:'atomic / matter / wide view or a number' },
+    { cmd:'medium', usage:'medium air', insert:'medium ', desc:'vacuum, air, water or oil environment' },
+    { cmd:'mediumtemp', usage:'mediumtemp 293', insert:'mediumtemp ', desc:'set the environment temperature' },
+    { cmd:'mediumclear', usage:'mediumclear', insert:'mediumclear', desc:'reset the environment to vacuum' },
+    { cmd:'timescale', usage:'timescale 60', insert:'timescale ', desc:'speed up chemistry: 1 / 60 / hour / day / year' },
+    { cmd:'gravity', usage:'gravity on', insert:'gravity ', desc:'toggle gravity on or off' },
+    { cmd:'walls', usage:'walls on', insert:'walls ', desc:'toggle container walls' },
+    { cmd:'ambient', usage:'ambient off', insert:'ambient ', desc:'toggle ambient cooling' },
+    { cmd:'isotopes', usage:'isotopes on', insert:'isotopes ', desc:'turn isotope decay on or off (aliases: decay, nuclear)' },
+    { cmd:'isotopes', usage:'isotopes now', insert:'isotopes now', desc:'force a visible alpha, beta or gamma decay' },
+    { cmd:'track', usage:'track', insert:'track', desc:'follow the hovered or selected atom' },
+    { cmd:'pause', usage:'pause', insert:'pause', desc:'pause the simulation' },
+    { cmd:'resume', usage:'resume', insert:'resume', desc:'resume the simulation' },
+    { cmd:'save', usage:'save', insert:'save', desc:'save the current world to a slot' },
+    { cmd:'load', usage:'load', insert:'load', desc:'load a saved world' },
+    { cmd:'clear', usage:'clear', insert:'clear', desc:'clear the scene' }
+  ];
+  const COMMAND_NAMES = new Set(COMMAND_HELP.map(function (c) { return c.cmd; })
+    .concat(['molecule', 'time', 'decay', 'nuclear', 'isotope']));
+  UI.COMMAND_HELP = COMMAND_HELP;
+
   function UI(world, camera, tools, renderer, state) {
     this.world = world; this.camera = camera; this.tools = tools;
     this.renderer = renderer; this.state = state;
     this.toastTimer = null;
     this.history = []; this.histIdx = 0;
+    this.suggestions = []; this.suggestIdx = -1;
     this.lastInspectorSig = '';
     this.saves = {};
     this.autoElapsed = 0;
@@ -493,6 +533,17 @@
     const shells = E.shells(e.z).join(', ');
     const melt = e.melt == null ? '?' : this.temp(e.melt);
     const boil = e.boil == null ? '?' : this.temp(e.boil);
+    const chosen = this.state.spawn.species ? E.parseSpecies(this.state.spawn.species) : null;
+    const alreadyIsotope = !!(chosen && chosen.isotope && chosen.parts[0].z === e.z);
+    const isotopes = alreadyIsotope ? [] : E.decayIsotopes(e.z);
+    const isoNote = isotopes.length
+      ? '<p class="dim iso-note">Periodic-table ' + e.symbol +
+        ' uses ' + E.isotopeLabel(e.z, E.commonMassNumber(e.z), '') +
+        ' as ordinary matter and will not decay. For radioactive ' + e.symbol +
+        ', pick <b>' + isotopes.join('</b>, <b>') +
+        '</b> from the isotope preset / quick buttons, or type <code>spawn ' +
+        isotopes[0].toLowerCase() + ' 8</code>.</p>'
+      : '';
     $('el-z').textContent = 'Z=' + e.z;
     const html =
       '<div class="sym" style="color:' + e.color + '">' + e.symbol + '</div>' +
@@ -510,7 +561,7 @@
       '<tr><td>electron affinity</td><td>' + e.ea + ' kJ/mol</td></tr>' +
       '<tr><td>covalent radius</td><td>' + e.cr + ' pm</td></tr>' +
       '<tr><td>phase @ ' + this.temp(293) + '</td><td>' + E.phaseAt(e.z, 293) + '</td></tr>' +
-      '</table>';
+      '</table>' + isoNote;
     $('element-detail').innerHTML = html;
     if ($('element-detail-big')) $('element-detail-big').innerHTML = html;
   };
@@ -1630,11 +1681,110 @@
     return str != null && /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(str) ? Number(str) : NaN;
   }
 
+  UI.prototype.hideCommandSuggestions = function () {
+    const host = $('cmd-suggest'), input = $('cmd-input');
+    this.suggestions = []; this.suggestIdx = -1;
+    if (input) input.setAttribute('aria-expanded', 'false');
+    if (!host) return;
+    host.innerHTML = '';
+    host.classList.add('hidden');
+  };
+
+  UI.prototype.renderCommandSuggestions = function () {
+    const host = $('cmd-suggest');
+    if (!host) return;
+    const self = this;
+    host.innerHTML = '';
+    this.suggestions.forEach(function (entry, i) {
+      const row = document.createElement('div');
+      row.className = 'cmd-suggest-row' + (i === self.suggestIdx ? ' active' : '');
+      row.setAttribute('role', 'option');
+      const name = document.createElement('b');
+      name.textContent = entry.usage;
+      const desc = document.createElement('span');
+      desc.textContent = ' → ' + entry.desc;
+      row.appendChild(name); row.appendChild(desc);
+      // mousedown keeps the input focused instead of blurring before click.
+      row.addEventListener('mousedown', function (ev) {
+        ev.preventDefault();
+        self.acceptCommandSuggestion(entry);
+      });
+      host.appendChild(row);
+    });
+    host.classList.toggle('hidden', this.suggestions.length === 0);
+    $('cmd-input').setAttribute('aria-expanded', this.suggestions.length ? 'true' : 'false');
+  };
+
+  UI.prototype.updateCommandSuggestions = function (value) {
+    const q = value.trim().toLowerCase();
+    if (!q) { this.hideCommandSuggestions(); return; }
+    // Command-name prefixes outrank a word that merely appears in a
+    // description, so "isoto" completes to isotopes, not "spawn ... isotopes".
+    const matches = COMMAND_HELP.map(function (entry) {
+      const cmd = entry.cmd.toLowerCase(), usage = entry.usage.toLowerCase();
+      const hay = cmd + ' ' + usage + ' ' + entry.desc.toLowerCase();
+      let score = 99;
+      if (cmd.indexOf(q) === 0) score = 0;
+      else if (usage.indexOf(q) === 0) score = 1;
+      else if (cmd.indexOf(q) >= 0) score = 2;
+      else if (usage.indexOf(q) >= 0) score = 3;
+      else if (hay.indexOf(q) >= 0) score = 4;
+      return { entry: entry, score: score };
+    }).filter(function (m) { return m.score < 99; })
+      .sort(function (a, b) { return a.score - b.score; })
+      .slice(0, 8);
+    this.suggestions = matches.map(function (m) { return m.entry; });
+    this.suggestIdx = this.suggestions.length ? 0 : -1;
+    this.renderCommandSuggestions();
+  };
+
+  UI.prototype.acceptCommandSuggestion = function (entry) {
+    if (!entry) return;
+    const input = $('cmd-input');
+    input.value = entry.insert;
+    this.hideCommandSuggestions();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  };
+
   UI.prototype.bindCommands = function () {
     const self = this, input = $('cmd-input');
+    input.addEventListener('input', function () {
+      self.histIdx = self.history.length;
+      self.updateCommandSuggestions(input.value);
+    });
+    input.addEventListener('blur', function () { self.hideCommandSuggestions(); });
     input.addEventListener('keydown', function (ev) {
+      const host = $('cmd-suggest');
+      const open = self.suggestions.length > 0 && host && !host.classList.contains('hidden');
+      if (open && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+        ev.preventDefault();
+        const dir = ev.key === 'ArrowDown' ? 1 : -1;
+        self.suggestIdx = (self.suggestIdx + dir + self.suggestions.length) % self.suggestions.length;
+        self.renderCommandSuggestions();
+        return;
+      }
+      if (open && ev.key === 'Escape') {
+        ev.preventDefault();
+        self.hideCommandSuggestions();
+        return;
+      }
+      if (open && ev.key === 'Tab') {
+        ev.preventDefault();
+        self.acceptCommandSuggestion(self.suggestions[self.suggestIdx >= 0 ? self.suggestIdx : 0]);
+        return;
+      }
       if (ev.key === 'Enter') {
         const cmd = input.value.trim();
+        const first = cmd.split(/\s+/)[0].toLowerCase();
+        // A bare prefix like "isoto" completes; a real command (even with
+        // arguments) still runs immediately instead of being rewritten.
+        if (open && cmd && !cmd.includes(' ') && !COMMAND_NAMES.has(first)) {
+          ev.preventDefault();
+          self.acceptCommandSuggestion(self.suggestions[self.suggestIdx >= 0 ? self.suggestIdx : 0]);
+          return;
+        }
+        self.hideCommandSuggestions();
         if (cmd) {
           self.history.push(cmd);
           if (self.history.length > 100) self.history.shift();
@@ -1878,11 +2028,12 @@
         else self.tools.hooks.onTrack(target);
         break;
       }
-      case 'decay': case 'nuclear': {
+      case 'decay': case 'nuclear': case 'isotope': case 'isotopes': {
         const v = (a[0] || '').toLowerCase();
+        const noun = (cmd === 'isotope' || cmd === 'isotopes') ? 'isotope decay' : 'nuclear decay';
         if (v === 'now') {
           if (world.nuclearEnabled === false) {
-            this.toast('nuclear decay is off — type decay on first');
+            this.toast(noun + ' is off — type ' + cmd + ' on first');
             break;
           }
           const picked = world.selected().filter(function (p) { return p.isotopeExplicit && !p.removed; });
@@ -1896,11 +2047,11 @@
             : 'select or spawn an explicit isotope first — try spawn ^14c 6');
           break;
         }
-        if (v !== 'on' && v !== 'off') { this.toast('usage: decay on|off|now'); break; }
+        if (v !== 'on' && v !== 'off') { this.toast('usage: ' + cmd + ' on|off|now'); break; }
         this.state.settings.nuclearEnabled = v === 'on';
         this.world.nuclearEnabled = v === 'on';
         this.applySettings(); this.saveSettings();
-        this.toast('nuclear decay ' + v + ' · only explicit isotopes decay');
+        this.toast(noun + ' ' + v + ' · only explicit isotopes decay');
         break;
       }
       case 'pause': this.togglePause(); break;

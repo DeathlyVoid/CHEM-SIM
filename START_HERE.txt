@@ -183,20 +183,25 @@ zoom.
 
 Radioisotopes decay only because you asked for them. Ordinary iron, uranium or
 carbon atoms in a normal chemistry experiment never change element, so atom
-conservation remains exact. An explicitly spawned isotope follows a real decay
-chain: alpha (α), beta-minus (β−), beta-plus (β+), electron capture and gamma
-(γ). Hover text shows the real half-life and each branch; the sandbox uses a
-compressed wait of a few seconds so you can see a decay in a normal session,
-and the time selector still speeds it up. Type "decay now" to force one straight
-away.
+conservation remains exact. Clicking uranium in the periodic table spawns
+ordinary ^238U matter for chemistry; it will not decay. The element card points
+you to the ^238U preset when you want radiation. An explicitly spawned isotope
+follows a real decay chain: alpha (α), beta-minus (β−), beta-plus (β+), electron
+capture and gamma (γ). Hover text shows the real half-life and each branch; the
+sandbox uses a compressed wait of a few seconds so you can see a decay in a
+normal session, and the time selector still speeds it up. Type "decay now" to
+force one straight away.
 
 When decay happens, the atom breaks its old chemical bonds first, then becomes
 the daughter element in place. A coloured glyph such as α, β−, β+ or γ flies
 away with a bright trail and an expanding ring at the decay point. That glyph
 is NOT an atom: it cannot bond, is not saved, and does not count toward the atom
-cap. Nucleon number and charge are conserved: for example beta-minus leaves the
-daughter at +1 while the emitted electron is −1. You can pause decay with the
-Settings checkbox or the command "decay off".
+cap. Atoms and tracers are drawn much larger than real nuclear/atomic scales so
+they stay visible. Nucleon number and charge are conserved: for example
+beta-minus leaves the daughter at +1 while the emitted electron is −1. Beta
+decay also emits a neutrino (ν̄e for β−, νe for β+); it has no charge and is
+nearly undetectable, so it appears in the decay text but not as a tracer. You
+can pause decay with the Settings checkbox, "decay off" or "isotopes off".
 
 
 DAILY QUEST
@@ -232,13 +237,16 @@ the choice only changes what you see.
 
 THE COMMAND LINE (bottom)
 -------------------------
-Optional, for people who like typing. Type "help" and press Enter.
+Optional, for people who like typing. Suggestions appear as you type: try
+"isoto" to see "isotopes on/off/now". TAB completes a highlighted suggestion,
+ENTER runs the command, and UP recalls history. Type "help" for the full guide.
 A few examples:
 
   spawn fe solid 300 60      make 60 iron atoms at 300 K
   spawn H2O 400 20 cloud     make 20 water molecules, hot, as a cloud
   spawn ^14C 20              make 20 radioactive carbon-14 atoms
   spawn OH- 6                make six hydroxide ions
+  isotopes on                allow isotope decay (alias: decay on)
   decay now                  force a visible decay of spawned isotopes
   decay off                  pause nuclear decay (decay on resumes it)
   heat 900                   set all atoms to 900 K

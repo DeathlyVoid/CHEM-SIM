@@ -615,10 +615,33 @@
     if (!info) return isotopeLabel(z, a, isomer) + ' · no listed decay';
     const paths = isotopeDecays(z, a, isomer).map(function (d) {
       const pct = d.branch < 0.9999 ? ' · ' + Math.round(d.branch * 100) + '%' : '';
-      return d.radiation + ' → ' + isotopeLabel(d.to.z, d.to.a, d.to.isomer) + pct;
+      return emissionText(d.mode, false) + ' → ' + isotopeLabel(d.to.z, d.to.a, d.to.isomer) + pct;
     }).join(' / ');
     return isotopeLabel(z, a, isomer) + ' · real t½ ' + info.halfText +
            ' · ' + paths + ' · demo t½ ~' + info.demoHalfLife.toFixed(1) + ' s';
+  }
+  // Neutrinos carry no charge or nucleons, so they stay out of the visual
+  // tracer list, but the text should not pretend beta decay is a two-body
+  // decay. The short form is what the flying glyph shows.
+  function emissionText(mode, short) {
+    if (mode === 'beta-') return short ? 'β−' : 'β− + ν̄e';
+    if (mode === 'beta+') return short ? 'β+' : 'β+ + νe';
+    if (mode === 'ec') return short ? 'ν' : 'EC + νe';
+    return mode === 'gamma' ? 'γ' : mode;
+  }
+  // Unique explicitly-spawnable isotopes of an element, in table order. The
+  // periodic table spawns ordinary matter, so this is what the UI points to
+  // when a user expects uranium (or another radioelement) to decay.
+  function decayIsotopes(z) {
+    const seen = new Set(), out = [];
+    ISOTOPE_DATA.forEach(function (d) {
+      if (d.z !== z) return;
+      const key = isotopeKey(z, d.a, d.isomer);
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(isotopeLabel(z, d.a, d.isomer));
+    });
+    return out;
   }
 
   // Real indexed formulas get their downloaded name too. Hand-curated names
@@ -1203,7 +1226,8 @@
     formulaChargeSuffix: formulaChargeSuffix, displayChargeSuffix: displayChargeSuffix,
     ISOTOPE_DATA: ISOTOPE_DATA, isotopeDecays: isotopeDecays, isotopeInfo: isotopeInfo,
     commonMassNumber: commonMassNumber, isotopeLabel: isotopeLabel,
-    isotopeDescription: isotopeDescription, formatHalfLife: formatHalfLife,
+    isotopeDescription: isotopeDescription, decayIsotopes: decayIsotopes,
+    emissionText: emissionText, formatHalfLife: formatHalfLife,
     nuclearDemoHalfLife: nuclearDemoHalfLife,
     COMPOUND_NAMES: COMPOUND_NAMES, COMMON_NAMES: COMMON_NAMES,
     REAL_COMPOUNDS: REAL_COMPOUNDS,

@@ -186,9 +186,12 @@
   </aside>
 
   <footer id="cmdbar">
-    <span class="prompt">&gt;</span>
-    <input id="cmd-input" type="text" placeholder="type help for commands…" autocomplete="off" spellcheck="false">
-    <span class="hint">ENTER to run &nbsp;·&nbsp; UP for history</span>
+    <div class="cmd-field">
+      <span class="prompt">&gt;</span>
+      <input id="cmd-input" type="text" placeholder="type isoto for command suggestions…" autocomplete="off" spellcheck="false" role="combobox" aria-controls="cmd-suggest" aria-expanded="false" aria-autocomplete="list">
+      <div id="cmd-suggest" class="hidden" role="listbox" aria-label="command suggestions"></div>
+    </div>
+    <span class="hint">TAB complete &nbsp;·&nbsp; ENTER run &nbsp;·&nbsp; UP history</span>
   </footer>
 
   <div id="help-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Quick start and help">
@@ -221,11 +224,12 @@
         <h3>Force tool</h3>
         <p class="dim">Select one atom with <b>F</b> and click it, or use <b>V</b> to box-select a group first and then press <b>F</b>. Hold the mouse button and drag away from the atoms: an arrow stays attached to them and shows the force in <b>newtons</b> and the largest speed any target atom will gain. Release to apply the push. Bigger drag = bigger force; heavier atoms move less. While the force tool is active, press <b>1</b> through <b>9</b> to multiply the push without needing an impossible screen drag.</p>
         <h3>Command line</h3>
-        <p class="dim">Type <b>help</b> in the bottom bar for the full list. Examples:</p>
+        <p class="dim">Type in the bottom bar and suggestions appear as you type — try <b>isoto</b> to see <code>isotopes on/off/now</code>. <b>TAB</b> completes a highlighted suggestion, <b>ENTER</b> runs the command, <b>UP</b> recalls history. Type <b>help</b> for the full guide.</p>
         <pre>spawn fe solid 300 60
 spawn h2o 400 40 cloud
 spawn ^14c 20      <span style="color:#638274">// radioactive carbon-14</span>
 spawn oh- 6        <span style="color:#638274">// hydroxide ions</span>
+isotopes on        <span style="color:#638274">// allow isotope decay</span>
 decay now          <span style="color:#638274">// force a visible decay</span>
 decay off          <span style="color:#638274">// pause nuclear decay</span>
 heat 800
@@ -275,12 +279,13 @@ heat 700        <span style="color:#638274">// watch HCl form</span></pre>
         <p class="dim">The compound index is curated: it only lists formulas whose atoms can form one connected molecule with real oxidation states, so impossible entries such as MnH7, MnF7 or Li2H2 never appear. Charges are capped at the states each element really reaches, and breaking a bond returns exactly the charge that forming it transferred. Reactions conserve every atom exactly, using balanced stoichiometry — excess atoms are left untouched. Reaction heat comes from each reaction's enthalpy (ΔH), split between the products and their neighbours — no reaction receives a free energy bonus, and a freshly separated pair cannot immediately re-bond.</p>
         <h3>Ions, isotopes &amp; nuclear decay</h3>
         <p class="dim">The spawn panel has an <b>ion / isotope preset</b> list with quick <b>^3H</b>, <b>^14C</b>, <b>^99mTc</b> and <b>^238U</b> buttons. Ions such as <b>OH−</b> or <b>NH4+</b> get proper names and charge badges, but their catalogue formula stays neutral (<b>HO</b> and <b>NH4</b>) so compound discovery is not polluted. Fractional partial charges appear only when you hover, select or zoom right in — ordinary atoms stay visually clean.</p>
-        <p class="dim">Radioisotopes such as <b>^14C</b>, <b>^99mTc</b> and <b>^238U</b> are ordinary chemical atoms until you explicitly spawn them. They then follow real daughter chains with α, β−, β+, electron-capture and γ steps. Hover text shows the <b>real half-life</b> and decay path; the wait in the sandbox is compressed to a few seconds so you can actually see it, and the time selector still applies. Use <code>decay now</code> to trigger a decay immediately. Each emission draws a coloured glyph with an expanding ring and trail; it is capped, visual-only, and never saved as matter.</p>
-        <p class="dim">Decay breaks old bonds before changing the element, so a transmuting atom leaves its molecule cleanly rather than becoming an impossible five-coordinate centre. Nucleon number and charge are conserved: each daughter atom carries the opposite charge to its emission. Turn nuclear decay off in Settings or with <code>decay off</code>; ordinary elements never decay on their own, so chemical atom conservation stays strict.</p>
+        <p class="dim">Radioisotopes such as <b>^14C</b>, <b>^99mTc</b> and <b>^238U</b> are ordinary chemical atoms until you explicitly spawn them. Clicking uranium in the periodic table spawns ordinary <b>^238U</b> matter for chemistry experiments; it will not decay. The element card points to the isotope preset when you want radiation. Explicit isotopes follow real daughter chains with α, β−, β+, electron-capture and γ steps. Hover text shows the <b>real half-life</b> and decay path; the wait in the sandbox is compressed to a few seconds so you can actually see it, and the time selector still applies. Use <code>decay now</code> to trigger a decay immediately. Each emission draws a coloured glyph with an expanding ring and trail; it is capped, visual-only, and never saved as matter. Atoms and tracers are drawn at exaggerated sizes for visibility, not to atomic scale.</p>
+        <p class="dim">Decay breaks old bonds before changing the element, so a transmuting atom leaves its molecule cleanly rather than becoming an impossible five-coordinate centre. Nucleon number and charge are conserved: each daughter atom carries the opposite charge to its emission. Beta decay also produces a neutrino (<code>ν̄e</code> for β−, <code>νe</code> for β+); it has no charge or nucleons and is nearly undetectable, so it appears in the decay text but not as a tracer. Turn nuclear decay off in Settings, with <code>decay off</code> or <code>isotopes off</code>; ordinary elements never decay on their own, so chemical atom conservation stays strict.</p>
         <pre>spawn h+ 8          <span style="color:#638274">// protons</span>
 spawn so4^2- 4      <span style="color:#638274">// sulfate ions</span>
 spawn ^14c 20       <span style="color:#638274">// carbon-14</span>
 spawn ^238u 6       <span style="color:#638274">// uranium decay chain</span>
+isotopes on         <span style="color:#638274">// allow isotope decay (alias: decay)</span>
 decay now           <span style="color:#638274">// force a visible decay</span>
 decay off           <span style="color:#638274">// pause nuclear decay only</span></pre>
         <h3>About the model</h3>

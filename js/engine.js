@@ -1918,7 +1918,7 @@
     p.reactCooldown = Math.max(p.reactCooldown, 0.4);
     const to = E.isotopeLabel(p.z, p.massNumber, p.isomer);
     this.emitRadiation(p, rule.mode, rule.radiation, emitted);
-    this.emit(p.x, p.y, rule.radiation + ' decay · ' + from + ' → ' + to,
+    this.emit(p.x, p.y, E.emissionText(rule.mode, false) + ' decay · ' + from + ' → ' + to,
               from + '→' + to, E.byZ.get(p.z).name);
     return true;
   };

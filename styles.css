@@ -106,6 +106,8 @@ select:focus,.search:focus,input[type=number]:focus{border-color:var(--accent)}
 .detail .name{color:var(--accent);font-size:14px}
 .detail .sym{display:inline-flex;width:34px;height:34px;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:4px;font-size:18px;color:var(--cyan);float:right}
 .detail table{width:100%;border-collapse:collapse;margin-top:6px}
+.detail .iso-note{margin:7px 0 0;font-size:10px;line-height:1.45}
+.detail .iso-note b{color:var(--accent);font-weight:600}
 .detail td{padding:1px 0;color:var(--dim)}
 .detail td:last-child{text-align:right;color:var(--text)}
 .row{display:flex;justify-content:space-between;color:var(--dim);font-size:10px}
@@ -171,9 +173,15 @@ select:focus,.search:focus,input[type=number]:focus{border-color:var(--accent)}
 
 /* ---------- command bar ---------- */
 #cmdbar{grid-area:cmd;display:flex;align-items:center;gap:8px;background:var(--panel);border-top:1px solid var(--line);padding:0 12px}
+.cmd-field{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:8px}
 #cmdbar .prompt{color:var(--accent)}
-#cmd-input{flex:1;background:none;border:none;outline:none;color:var(--text);caret-color:var(--accent)}
+#cmd-input{flex:1;min-width:0;background:none;border:none;outline:none;color:var(--text);caret-color:var(--accent)}
 #cmd-input::placeholder{color:#3d5549}
+#cmd-suggest{position:absolute;left:0;right:0;bottom:calc(100% + 9px);z-index:30;max-height:224px;overflow:auto;background:var(--panel2);border:1px solid var(--line);box-shadow:0 -8px 24px #0008}
+.cmd-suggest-row{padding:5px 9px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.cmd-suggest-row b{color:var(--accent);font-weight:600}
+.cmd-suggest-row span{color:var(--dim)}
+.cmd-suggest-row.active,.cmd-suggest-row:hover{background:#133a2a}
 #cmdbar .hint{color:#3d5549;font-size:10px}
 
 /* ---------- modal ---------- */
@@ -198,6 +206,7 @@ select:focus,.search:focus,input[type=number]:focus{border-color:var(--accent)}
 }
 @media (max-width:1100px){
   #app{grid-template-columns:150px 1fr min(var(--rightw, 380px), 38vw) 6px}
+  #cmdbar .hint{display:none}
 }
 @media (max-height:760px){
   .hintbox{display:none}

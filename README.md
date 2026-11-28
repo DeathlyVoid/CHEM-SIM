@@ -19,7 +19,7 @@ The engine combines particle physics, bond topology, phase behaviour, and a cura
 - **Global medium presets** — vacuum plus air, water, and oil environments. Vacuum is the cleanest baseline for controlled experiments; the other media add drag, cooling, and background particles.
 - **Honest naming** — common names take priority, followed by Stock names, Greek-prefix covalent names, and metallurgical alloy conventions. Unknown multi-element clusters are labelled as mixtures instead of invented compounds.
 - **Display-safe ions and partial charges** — `H+`, `OH-`, `NH4+`, `Fe3+`, `O^2-` and `SO4^2-` get proper display names and Unicode charge badges while canonical formulae stay neutral. Fractional charges show only where relevant (hover, selection or atomic zoom), keeping the canvas readable.
-- **Optional nuclear decay** — explicitly spawned isotopes (quick buttons for `^3H`, `^14C`, `^99mTc`, `^238U`) follow compact local daughter chains with α/β−/β+/EC/γ emissions. Real half-lives are shown; demo waits are compressed to a few seconds and follow the time selector. `decay now` forces a visible decay. Nucleon number and charge are conserved by a dedicated harness, and each emission draws a bright glyph with a trail and expanding ring that is capped, visual-only and never saved as matter.
+- **Optional nuclear decay** — explicitly spawned isotopes (quick buttons for `^3H`, `^14C`, `^99mTc`, `^238U`) follow compact local daughter chains with α/β−/β+/EC/γ emissions. Real half-lives are shown; demo waits are compressed to a few seconds and follow the time selector. `decay now` forces a visible decay, and `isotopes on/off` aliases `decay on/off`. Nucleon number and charge are conserved by a dedicated harness; neutrinos appear in decay text but not as tracers. Each emission draws a bright, deliberately oversized glyph with a trail and expanding ring that is capped, visual-only and never saved as matter. Periodic-table elements spawn ordinary matter, so uranium from the table does not decay — pick an isotope preset instead.
 - **Performance-conscious design** — a spatial hash, cached element-pair data, cached product buildability, and reduced full-world rescans keep dense scenes interactive up to the configured atom cap.
 
 ## Sandbox tools
@@ -28,7 +28,7 @@ The engine combines particle physics, bond topology, phase behaviour, and a cura
 - Force tool with a `1`–`9` multiplier, live arrow preview, and honest `Δv` readout.
 - Hover inspection isolates one atom, faintly highlights its bonded group, and shows formula, name, net charge, live temperature, and stability state.
 - Resizable, expandable, searchable periodic table and persistent, searchable compound index with permanent discoveries and a live `in world` count.
-- Spawn controls for element, compound, ion/isotope preset, phase, temperature, count, arrangement, and brush size. The command box accepts species such as `spawn ^14c 20` and `spawn so4^2- 4`.
+- Spawn controls for element, compound, ion/isotope preset, phase, temperature, count, arrangement, and brush size. The command box accepts species such as `spawn ^14c 20` and `spawn so4^2- 4`, and shows inline suggestions as you type (`isoto` → `isotopes on/off/now`); TAB completes and ENTER runs.
 - Isotope labels stay quiet until an atom is hovered, selected or viewed at high zoom; radiation tracers fade quickly and can be hidden in Settings.
 - Configurable atom limit from 100 to 20,000, with immediate trimming and cap-aware loading.
 
@@ -42,7 +42,7 @@ The engine combines particle physics, bond topology, phase behaviour, and a cura
 
 Open `index.html` directly. `START_HERE.txt` is the full plain-language controls guide. `server.js` is an optional local preview server for development only and is not needed to use the app.
 
-For nuclear experiments, choose an isotope from the spawn panel or type `spawn ^14c 20`; use `decay on`/`decay off` or the Settings checkbox to control decay. Ordinary elements never decay on their own, so chemical conservation remains strict.
+For nuclear experiments, choose an isotope from the spawn panel or type `spawn ^14c 20`; use `isotopes on`/`isotopes off` (or `decay on`/`decay off`) and the Settings checkbox to control decay. Clicking an element in the periodic table spawns ordinary matter for chemistry experiments, so radioactive behaviour is always an explicit choice. Ordinary elements never decay on their own, so chemical conservation remains strict.
 
 Main source files:
 
